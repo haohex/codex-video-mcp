@@ -1,0 +1,66 @@
+# newapi-video-mcp
+
+[English](README.en.md)
+
+让 Codex 通过 New API 网关调用 OpenAI 视频理解工具。这个本地 stdio MCP 服务能读取视频元数据，并将指定时间段的画面和音频返回给 Codex。
+
+## 使用前
+
+- 请确认站点管理员已在 New API 开启视频理解，你的令牌可以使用该功能。
+- Codex 需要使用支持图像输入的模型。分析声音还需要模型支持音频输入。
+- 仅使用可信网关。下方命令中的 `https://api.example.com` 请替换为你的站点地址。支持末尾带 `/v1` 的地址。除本机回环地址外，网关必须使用 HTTPS。
+
+## 一条命令安装
+
+**Linux / macOS**（amd64 或 arm64）
+
+```sh
+curl -fsSL https://github.com/haohex/newapi-video-mcp/releases/latest/download/install.sh | sh -s -- --base-url https://api.example.com
+```
+
+**Windows PowerShell 5.1 / PowerShell 7**（AMD64 或 ARM64）
+
+```powershell
+$env:NEWAPI_BASE_URL='https://api.example.com'; try { irm https://github.com/haohex/newapi-video-mcp/releases/latest/download/install.ps1 | iex } finally { Remove-Item Env:NEWAPI_BASE_URL -ErrorAction SilentlyContinue }
+```
+
+脚本下载发布文件并校验 SHA-256。默认安装目录为 `~/.local/bin` 或 `%LOCALAPPDATA%\Programs\newapi-video-mcp`。可预先设置 `NEWAPI_VIDEO_MCP_VERSION` 指定发布标签。Unix 脚本接受 `--bin-dir` 指定目录。
+
+仅当 `NEWAPI_BASE_URL` 为空或与目标站点相同时，安装程序才复用 `NEWAPI_API_KEY`。随后检查同站点 Codex 提供方自己的令牌或 `env_key` 指定的环境变量。只有顶层 `openai_base_url` 匹配时才读取 `auth.json`。配置含三引号时跳过 Codex 凭据查找。找不到可复用的密钥时，脚本会提示隐藏输入。
+
+安装程序验证网关提供视频工具后，先备份已有的 Codex 配置并写入托管标记块，再保存独立配置。安装和卸载只管理标记块。若旧版或手动配置已在块外定义 `newapi_video`，或顶层使用 `mcp_servers` 内联表，请先备份并手动解决冲突。**重启 Codex** 后即可使用。
+
+## 手动安装
+
+从 [Releases](https://github.com/haohex/newapi-video-mcp/releases) 下载对应系统和架构的二进制及 `checksums.txt`。核对 SHA-256 后重命名为 `newapi-video-mcp`（Windows 加 `.exe`），放在固定目录。Unix 上运行 `chmod +x newapi-video-mcp`。在该目录执行以下命令，Windows 请使用 `.\newapi-video-mcp.exe`。Windows 手动安装时可预先设置 `NEWAPI_API_KEY`。
+
+```sh
+./newapi-video-mcp install --base-url https://api.example.com
+```
+
+仅在直接运行二进制时使用 `--api-key-stdin`，它优先从标准输入读取一行。通过 `curl | sh` 安装时请使用默认的隐藏输入提示。`--yes` 跳过复用确认，`--no-prompt` 在缺少密钥时退出并返回 3。安装与卸载均可传 `--codex-home`，默认使用 `CODEX_HOME` 或 `~/.codex`。Codex 通过绝对路径启动程序，无需修改 PATH。
+
+## 使用和配置
+
+请向 Codex 提供本地视频的绝对路径，例如让它读取时长并分析第 2 至 5 秒的画面和声音。`video_get_metadata` 返回时长、尺寸、帧率和 `source_ref`。`video_view` 接受路径或该引用，可指定时间段、采样率和媒体类型。支持最大 512 MiB 的 MP4、MOV、M4V、3GP、Matroska、WebM、AVI、FLV 和 MPEG-TS 文件。
+
+服务运行时按下列顺序选择一组地址与密钥，缺项会报错。
+
+1. `NEWAPI_BASE_URL` 和 `NEWAPI_API_KEY`，任一非空即选用该组。
+2. `NEWAPI_VIDEO_MCP_CONFIG` 非空时读取指定文件。安装程序通过 Codex 托管块传入配置文件的绝对路径。若文件缺失，请重新运行 `install`。
+3. 默认位置的 `newapi-video-mcp/config.json`，字段为 `base_url` 和 `api_key`。其父级配置根目录在 Linux 为 `$XDG_CONFIG_HOME` 或 `~/.config`，macOS 为 `~/Library/Application Support`，Windows 为 `%APPDATA%`。
+4. 未指定路径且默认文件不存在时使用 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。
+
+## 隐私
+
+密钥以明文保存在独立配置中（Unix 目录 `0700`、文件 `0600`），不会写入 Codex 配置或发往存储。请保护配置和备份。原始视频通过 HTTPS 直传网关指定的 OpenAI 存储，不经过网关。网关会处理文件名、大小、签名下载地址、工具请求和返回的媒体。仅上传获准分享的视频。
+
+上传记录可复用 20 小时。用户缓存目录下的 `newapi-video-mcp/uploads.json` 含临时签名下载地址，请勿分享。引用失效时，按路径调用会自动重传一次。
+
+## 卸载
+
+运行 `~/.local/bin/newapi-video-mcp uninstall` 或在 PowerShell 中运行 `& "$env:LOCALAPPDATA\Programs\newapi-video-mcp\newapi-video-mcp.exe" uninstall`。卸载会备份 Codex 配置、移除工具表、删除独立配置和本地上传缓存。按提示手动删除二进制并重启 Codex。
+
+## 从源码构建
+
+使用 Go 1.26 标准库。在仓库根目录运行 `go build -o newapi-video-mcp .`（Windows 输出名加 `.exe`），然后按手动安装步骤配置。

@@ -1,0 +1,66 @@
+# newapi-video-mcp
+
+[中文](README.md)
+
+Inspect local videos in Codex using OpenAI's video tools through a New API gateway. This local stdio MCP server returns metadata, sampled frames and audio clips.
+
+## Requirements
+
+Ask your New API administrator to enable video understanding and confirm your token has access. Choose a Codex model with image input and, for sound, audio input.
+
+Replace `https://api.example.com` below with your trusted gateway. A trailing `/v1` is optional. HTTPS is required except on loopback.
+
+## One-command installation
+
+**Linux or macOS** (amd64 or arm64)
+
+```sh
+curl -fsSL https://github.com/haohex/newapi-video-mcp/releases/latest/download/install.sh | sh -s -- --base-url https://api.example.com
+```
+
+**Windows PowerShell 5.1 or PowerShell 7** (AMD64 or ARM64)
+
+```powershell
+$env:NEWAPI_BASE_URL='https://api.example.com'; try { irm https://github.com/haohex/newapi-video-mcp/releases/latest/download/install.ps1 | iex } finally { Remove-Item Env:NEWAPI_BASE_URL -ErrorAction SilentlyContinue }
+```
+
+The scripts verify the binary's SHA-256 checksum and install it in `~/.local/bin` or `%LOCALAPPDATA%\Programs\newapi-video-mcp`. Set `NEWAPI_VIDEO_MCP_VERSION` to select a release tag. On Unix, pass `--bin-dir` to choose another directory.
+
+The installer reuses `NEWAPI_API_KEY` only if `NEWAPI_BASE_URL` is empty or matches the target site. It then checks a matching Codex provider's own bearer token or the variable named by `env_key`. It reads `auth.json` only when the top-level `openai_base_url` matches. Triple quotes in the configuration disable Codex credential lookup. If necessary, the script prompts for a hidden key.
+
+After verifying the video tools, the installer backs up any existing Codex configuration, writes a managed block and saves the private configuration. Install and uninstall manage only the marked block. If an older or manual entry defines `newapi_video` outside the block or uses an inline top-level `mcp_servers` table, back up your configuration and resolve the conflict manually. **Restart Codex** to load the tools.
+
+## Manual installation
+
+Download the binary for your OS and architecture and `checksums.txt` from [Releases](https://github.com/haohex/newapi-video-mcp/releases). Verify the SHA-256 checksum, rename the binary to `newapi-video-mcp` (add `.exe` on Windows), and put it in a permanent directory. On Unix, run `chmod +x newapi-video-mcp`. From that directory, run the command below. On Windows use `.\newapi-video-mcp.exe` and set `NEWAPI_API_KEY` first if needed.
+
+```sh
+./newapi-video-mcp install --base-url https://api.example.com
+```
+
+Use `--api-key-stdin` only when running the binary directly. It reads one line before checking other sources. With `curl | sh`, use the default hidden prompt. Use `--yes` to skip confirmation or `--no-prompt` to exit with code 3 if a key is needed. Both install and uninstall accept `--codex-home`, defaulting to `CODEX_HOME` or `~/.codex`. Codex stores the absolute executable path, so PATH changes are optional.
+
+## Usage and configuration
+
+Give Codex an absolute local video path and ask it to inspect a time range. `video_get_metadata` returns duration, dimensions, frame rate and a `source_ref`. `video_view` accepts a path or reference, start and end times, frame rate and modalities. Supported containers up to 512 MiB include MP4, MOV, M4V, 3GP, Matroska, WebM, AVI, FLV and MPEG-TS.
+
+At runtime the server selects the first applicable pair. An incomplete pair produces an error.
+
+1. `NEWAPI_BASE_URL` and `NEWAPI_API_KEY` if either is nonempty.
+2. The file named by `NEWAPI_VIDEO_MCP_CONFIG` if nonempty. The installer passes its absolute path through the managed Codex block. Run `install` again if the file is missing.
+3. The default `newapi-video-mcp/config.json` containing `base_url` and `api_key`. Its configuration root is `$XDG_CONFIG_HOME` or `~/.config` on Linux, `~/Library/Application Support` on macOS and `%APPDATA%` on Windows.
+4. `OPENAI_BASE_URL` and `OPENAI_API_KEY` if no explicit path is set and the default file is absent.
+
+## Privacy
+
+The installer saves a plaintext key in its own configuration (Unix directory mode `0700`, file mode `0600`). It keeps the key out of the Codex entry and storage requests. Protect configuration files and backups. Videos go directly over HTTPS to the OpenAI storage URL supplied by your gateway. The gateway handles filenames, sizes, signed download URLs, tool calls and extracted media. Only upload videos you have permission to share.
+
+Upload records are reused for 20 hours. Keep `newapi-video-mcp/uploads.json` in your user cache private because it contains temporary signed download URLs. If a reference expires, calls with a path retry the upload once.
+
+## Uninstall
+
+Run `~/.local/bin/newapi-video-mcp uninstall` or, in PowerShell, `& "$env:LOCALAPPDATA\Programs\newapi-video-mcp\newapi-video-mcp.exe" uninstall`. This backs up the Codex configuration, removes the server table and deletes the tool's configuration and upload cache. Delete the binary at the printed path and restart Codex.
+
+## Build from source
+
+Run `go build -o newapi-video-mcp .` with Go 1.26 in the repository root. Add `.exe` to the output name on Windows. Only the standard library is required. Follow the manual installation steps above.
