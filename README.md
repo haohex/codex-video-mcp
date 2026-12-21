@@ -2,11 +2,20 @@
 
 [English](README.en.md)
 
-让 Codex 通过 New API 网关调用 OpenAI 视频理解工具。这个本地 stdio MCP 服务能读取视频元数据，并将指定时间段的画面和音频返回给 Codex。
+让 Codex 通过 API 网关调用 OpenAI 官方视频理解工具。这个本地 stdio MCP 服务能读取视频元数据，并将指定时间段的画面和音频返回给 Codex。
+
+支持两种网关，安装命令相同，只是地址和密钥不同：
+
+| 网关 | `--base-url` | 密钥 | 网关侧需要 |
+| --- | --- | --- | --- |
+| [New API](https://github.com/QuantumNous/new-api) 及兼容分支 | 站点地址，如 `https://api.example.com` | New API 令牌 | 管理员给 CPR 渠道打开「视频理解」开关 |
+| [Codex Proxy RS](https://github.com/zyycn/codex-proxy-rs)（CPR）直连 | CPR 地址，如 `https://cpr.example.com` | CPR Client Key | CPR 3.67 及以上，账号池里有可用的 OpenAI OAuth 账号 |
+
+两种网关提供同样的三个接口（`/v1/openai/backend-api/files`、`/files/{id}/uploaded`、`/ps/mcp`），本工具不区分。CPR 本身只提供这三个接口，不改动原版 Codex 的工具发现；视频工具需要客户端自行调用，本工具就是这个客户端。
 
 ## 使用前
 
-- 请确认站点管理员已在 New API 开启视频理解，你的令牌可以使用该功能。
+- New API：请确认站点管理员已开启视频理解，你的令牌可以使用该功能。CPR：Client Key 能使用 OpenAI OAuth 账号即可，视频权限由上游账号决定。
 - Codex 需要使用支持图像输入的模型。分析声音还需要模型支持音频输入。
 - 仅使用可信网关。下方命令中的 `https://api.example.com` 请替换为你的站点地址。支持末尾带 `/v1` 的地址。除本机回环地址外，网关必须使用 HTTPS。
 
@@ -43,6 +52,8 @@ $env:NEWAPI_BASE_URL='https://api.example.com'; try { irm https://github.com/hao
 ## 使用和配置
 
 请向 Codex 提供本地视频的绝对路径，例如让它读取时长并分析第 2 至 5 秒的画面和声音。`video_get_metadata` 返回时长、尺寸、帧率和 `source_ref`。`video_view` 接受路径或该引用，可指定时间段、采样率和媒体类型。支持最大 512 MiB 的 MP4、MOV、M4V、3GP、Matroska、WebM、AVI、FLV 和 MPEG-TS 文件。
+
+常见错误：`Invalid API key` 是密钥无效；`Video channel is not enabled on this site` 是 New API 站点没有开启视频渠道；`This gateway has no video endpoints` 是网关版本不支持（CPR 需 3.67 以上）。
 
 服务运行时按下列顺序选择一组地址与密钥，缺项会报错。
 

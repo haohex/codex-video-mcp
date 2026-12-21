@@ -50,7 +50,7 @@
 
     & $bin install --base-url $url --no-prompt
     if ($LASTEXITCODE -eq 3) {
-        $secret = Read-Host 'New API key' -AsSecureString
+        $secret = Read-Host 'API key (New API token or CPR Client Key)' -AsSecureString
         $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
         try {
             $OutputEncoding = New-Object System.Text.UTF8Encoding $false

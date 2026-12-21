@@ -2,11 +2,20 @@
 
 [中文](README.md)
 
-Inspect local videos in Codex using OpenAI's video tools through a New API gateway. This local stdio MCP server returns metadata, sampled frames and audio clips.
+Inspect local videos in Codex using OpenAI's official video tools through an API gateway. This local stdio MCP server returns metadata, sampled frames and audio clips.
+
+Two kinds of gateway work with the same installer; only the address and key differ:
+
+| Gateway | `--base-url` | Key | Gateway requirement |
+| --- | --- | --- | --- |
+| [New API](https://github.com/QuantumNous/new-api) and compatible forks | Site address, e.g. `https://api.example.com` | New API token | The admin turns on "Video understanding" on a CPR channel |
+| [Codex Proxy RS](https://github.com/zyycn/codex-proxy-rs) (CPR), direct | CPR address, e.g. `https://cpr.example.com` | CPR Client Key | CPR 3.67 or later with a usable OpenAI OAuth account |
+
+Both expose the same three endpoints (`/v1/openai/backend-api/files`, `/files/{id}/uploaded`, `/ps/mcp`). CPR only provides these endpoints and leaves stock Codex tool discovery unchanged, so a client has to call the video tools; this tool is that client.
 
 ## Requirements
 
-Ask your New API administrator to enable video understanding and confirm your token has access. Choose a Codex model with image input and, for sound, audio input.
+New API: ask your administrator to enable video understanding and confirm your token has access. CPR: any Client Key that can use an OpenAI OAuth account works; video access is decided upstream. Choose a Codex model with image input and, for sound, audio input.
 
 Replace `https://api.example.com` below with your trusted gateway. A trailing `/v1` is optional. HTTPS is required except on loopback.
 
@@ -43,6 +52,8 @@ Use `--api-key-stdin` only when running the binary directly. It reads one line b
 ## Usage and configuration
 
 Give Codex an absolute local video path and ask it to inspect a time range. `video_get_metadata` returns duration, dimensions, frame rate and a `source_ref`. `video_view` accepts a path or reference, start and end times, frame rate and modalities. Supported containers up to 512 MiB include MP4, MOV, M4V, 3GP, Matroska, WebM, AVI, FLV and MPEG-TS.
+
+Common errors: `Invalid API key` means the key is wrong; `Video channel is not enabled on this site` means the New API site has no video channel; `This gateway has no video endpoints` means the gateway is too old (CPR needs 3.67 or later).
 
 At runtime the server selects the first applicable pair. An incomplete pair produces an error.
 

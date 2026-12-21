@@ -97,6 +97,8 @@ func probeError(status int, code any, key string) error {
 		reason = "Invalid API key"
 	} else if code == "video_no_channel" {
 		reason = "Video channel is not enabled on this site"
+	} else if status == 404 {
+		reason = "This gateway has no video endpoints (needs New API with video understanding, or Codex Proxy RS 3.67 or later)"
 	}
 	return fmt.Errorf("%s (HTTP %d%s)", reason, status, detail)
 }
@@ -388,7 +390,7 @@ func promptKey(tty *os.File) (string, error) {
 		return "", errors.New("Cannot disable terminal echo; use --api-key-stdin")
 	}
 	defer func() { stty("echo"); fmt.Fprintln(tty) }()
-	fmt.Fprint(tty, "New API key: ")
+	fmt.Fprint(tty, "API key (New API token or CPR Client Key): ")
 	line := make(chan string, 1)
 	go func() { s, _ := readKey(tty); line <- s }()
 	select {
