@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -463,5 +465,70 @@ func TestStructuredContentNull(t *testing.T) {
 	got := replies[0]["result"].(object)
 	if value, ok := got["structuredContent"]; !ok || value != nil {
 		t.Fatal("explicit null structuredContent not forwarded")
+	}
+}
+
+func TestURLExpiring(t *testing.T) {
+	now := time.Date(2026, 12, 22, 7, 0, 0, 0, time.UTC)
+	for raw, want := range map[string]bool{
+		"https://s.example/f?se=2026-12-22T07%3A05%3A00Z&sp=r": false,
+		"https://s.example/f?se=2026-12-22T07%3A00%3A30Z&sp=r": true,
+		"https://s.example/f?se=2026-12-22T06%3A59%3A00Z":      true,
+		"https://s.example/f":                                  true,
+	} {
+		if urlExpiring(raw, now) != want {
+			t.Fatalf("urlExpiring(%q) != %v", raw, want)
+		}
+	}
+}
+
+func TestCachedURLRenewal(t *testing.T) {
+	dir := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+		t.Setenv(k, dir)
+	}
+	path := filepath.Join(dir, "clip.mp4")
+	putFixture(t, path, "\x00\x00\x00\x18ftypmp42")
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh := "https://s.example/f?se=" + url.QueryEscape(time.Now().Add(5*time.Minute).UTC().Format(time.RFC3339))
+	var created, confirmed int
+	var sent object
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/openai/backend-api/files":
+			created++
+			w.WriteHeader(500)
+		case "/v1/openai/backend-api/files/file_old/uploaded":
+			confirmed++
+			fmt.Fprintf(w, `{"status":"success","download_url":%q}`, fresh)
+		case "/v1/openai/backend-api/ps/mcp":
+			var call struct{ Params struct{ Arguments object } }
+			json.NewDecoder(r.Body).Decode(&call)
+			sent = call.Params.Arguments
+			fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"ok"}]}}`)
+		}
+	}))
+	defer s.Close()
+	g := gatewayFor(config{s.URL, "fixture"})
+	written := time.Now().Add(-time.Hour).Truncate(time.Second)
+	expired := "https://s.example/f?se=" + url.QueryEscape(time.Now().Add(-55*time.Minute).UTC().Format(time.RFC3339))
+	if updateCache(g.cacheKey(info, path), entry{ID: "file_old", URL: expired, Written: written, Path: path, Size: info.Size(), MtimeNS: info.ModTime().UnixNano()}, false) != nil {
+		t.Fatal("cannot seed cache")
+	}
+	if _, err := g.call("get_metadata", object{"path": path}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if created != 0 || confirmed != 1 || sent["path"].(object)["download_url"] != fresh || sent["path"].(object)["file_id"] != "file_old" {
+		t.Fatalf("expired URL not renewed: created=%d confirmed=%d", created, confirmed)
+	}
+	c, _, _ := readCache()
+	if e := c[g.cacheKey(info, path)]; e.URL != fresh || !e.Written.Equal(written) {
+		t.Fatal("renewed URL not cached or file lifetime extended")
+	}
+	if _, err := g.call("get_metadata", object{"path": path}, nil); err != nil || confirmed != 1 {
+		t.Fatal("fresh URL should be reused without confirming again")
 	}
 }

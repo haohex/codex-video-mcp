@@ -168,9 +168,18 @@ func (g *gateway) cachedUpload(path string, info os.FileInfo, stale string, upda
 		// Older records have the same cache key but no reverse lookup fields.
 		if e.Path == "" {
 			e.Path, e.Size, e.MtimeNS = path, info.Size(), info.ModTime().UnixNano()
+			if err := updateCache(key, e, false); err != nil {
+				return entry{}, err
+			}
+		}
+		if !urlExpiring(e.URL, time.Now()) {
+			return e, nil
+		}
+		// The file outlives its signed URL (about five minutes); ask for a new one.
+		if fresh, err := g.confirm(e.ID); err == nil {
+			e.URL = fresh.URL
 			return e, updateCache(key, e, false)
 		}
-		return e, nil
 	}
 	e, err := g.upload(f, info, updates)
 	if err != nil {

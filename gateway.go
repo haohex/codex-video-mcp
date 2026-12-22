@@ -244,6 +244,18 @@ func (g *gateway) upload(f *os.File, info os.FileInfo, updates *progress) (entry
 		return e, err
 	}
 	updates.send("Confirming upload", 0, 0)
+	e, err := g.confirm(t.ID)
+	if err != nil {
+		return e, err
+	}
+	e.Path, e.Size, e.MtimeNS = path, info.Size(), info.ModTime().UnixNano()
+	return e, nil
+}
+
+// confirm asks the gateway for the file's download URL. It also renews the
+// short-lived signed URL of a file uploaded earlier.
+func (g *gateway) confirm(id string) (entry, error) {
+	var e entry
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
@@ -251,11 +263,11 @@ func (g *gateway) upload(f *os.File, info os.FileInfo, updates *progress) (entry
 			Status string
 			URL    string `json:"download_url"`
 		}
-		if err := g.post(ctx, "/files/"+url.PathEscape(t.ID)+"/uploaded", object{}, &result); err != nil {
+		if err := g.post(ctx, "/files/"+url.PathEscape(id)+"/uploaded", object{}, &result); err != nil {
 			return e, err
 		}
 		if result.Status == "success" && result.URL != "" {
-			return entry{ID: t.ID, URL: result.URL, Written: time.Now(), Path: path, Size: info.Size(), MtimeNS: info.ModTime().UnixNano()}, nil
+			return entry{ID: id, URL: result.URL, Written: time.Now()}, nil
 		}
 		if result.Status != "retry" {
 			return e, errors.New("Upload confirmation failed")
@@ -266,4 +278,15 @@ func (g *gateway) upload(f *os.File, info os.FileInfo, updates *progress) (entry
 		case <-time.After(2 * time.Second):
 		}
 	}
+}
+
+// urlExpiring reports whether a signed download URL expires within a minute.
+// URLs without a readable expiry are treated as expiring.
+func urlExpiring(raw string, now time.Time) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return true
+	}
+	expiry, err := time.Parse(time.RFC3339, u.Query().Get("se"))
+	return err != nil || !now.Add(time.Minute).Before(expiry)
 }
