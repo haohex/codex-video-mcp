@@ -15,10 +15,14 @@ import (
 	"testing"
 )
 
+func configure(action string, args []string, in io.Reader, out io.Writer) error {
+	return configureCLI(action, args, in, out, out)
+}
+
 func isolatedHome(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for _, k := range []string{"HOME", "XDG_CONFIG_HOME", "AppData"} {
+	for _, k := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(k, dir)
 	}
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
@@ -115,7 +119,7 @@ func TestInstallAndUninstall(t *testing.T) {
 		if json.NewDecoder(r.Body).Decode(&msg) != nil || msg.JSONRPC != "2.0" || msg.Method != "tools/list" || msg.ID != 1 {
 			t.Error("invalid tools/list payload")
 		}
-		fmt.Fprint(w, "{\"result\":{\"tools\":[{\"name\":\"video_understanding.video_view\"}]}}")
+		fmt.Fprint(w, `{"result":{"tools":[{"name":"video_understanding.video_view"},{"name":"video_understanding.get_metadata"}]}}`)
 	}))
 	defer server.Close()
 	t.Setenv("NEWAPI_BASE_URL", server.URL+"/v1/")
@@ -131,9 +135,10 @@ func TestInstallAndUninstall(t *testing.T) {
 	if err := configure("install", []string{"--api-key-stdin"}, strings.NewReader("from-input\nignored"), &log); err != nil {
 		t.Fatal("install failed")
 	}
-	if strings.Contains(log.String(), "from-input") || !strings.Contains(log.String(), "Restart Codex") {
+	if strings.Contains(log.String(), "from-input") || strings.ContainsAny(log.String(), "\x1b\r") || strings.Contains(log.String(), "Checking gateway") {
 		t.Fatal("unexpected installation output")
 	}
+	requireOutput(t, log.String(), appName+" "+version, "[ok] Gateway", "[ok] API key", "entered", "[ok] Video tools", "get_metadata, video_view available", "[ok] Codex", filepath.Join("~", "config.toml"), "backup: config.toml.bak-newapi-video-", "[ok] Key stored", "Restart Codex", "[..] Summarize /path/to/clip.mp4", "0:10 and 0:20", "audio input", "Uninstall: "+appName+" uninstall")
 	backups, _ := filepath.Glob(path + ".bak-newapi-video-*")
 	if len(backups) != 1 {
 		t.Fatal("missing backup")
@@ -169,9 +174,11 @@ func TestInstallAndUninstall(t *testing.T) {
 	if os.MkdirAll(cachePath, 0700) != nil {
 		t.Fatal("cache fixture")
 	}
+	log.Reset()
 	if configure("uninstall", nil, nil, &log) != nil || read(path) != before+after {
 		t.Fatal("uninstall failed")
 	}
+	requireOutput(t, log.String(), appName+" "+version, "[ok] Codex", "Removed managed block", "backup: config.toml.bak-newapi-video-", "[ok] Key file", "Deleted", "[ok] Cache", "Cleared", removeCommand(exe))
 	for _, p := range []string{cfg, cachePath} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatal("uninstall left private files")

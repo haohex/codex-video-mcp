@@ -25,9 +25,9 @@ func failure(err error) result {
 func listTools() []object {
 	path := object{"type": "string", "description": "Absolute path to a local video (up to 512 MiB)."}
 	return []object{
-		{"name": "video_get_metadata", "description": "Upload or reuse a local video and read duration, dimensions, frame rate, audio availability and source_ref for video_view.",
+		{"name": "video_get_metadata", "description": "Read a local video file: duration, dimensions, frame rate, whether it has audio, and a source_ref for video_view. Call this first when the user asks about a video file on disk (what it shows, what happens, what is said).",
 			"inputSchema": object{"type": "object", "properties": object{"path": path}, "required": []string{"path"}, "additionalProperties": false}},
-		{"name": "video_view", "description": "Inspect a video time window as frames and/or audio. Supply exactly one local path or source_ref from video_get_metadata. Use next_cursor as cursor for the next page.",
+		{"name": "video_view", "description": "Watch and listen to a time range of a local video: returns sampled frames and the audio clip so you can describe scenes, actions, on-screen text, speech and sounds. Use instead of ffmpeg frame extraction. Supply exactly one of a local path or the source_ref from video_get_metadata. If next_cursor is returned, pass it as cursor to continue.",
 			"inputSchema": object{"type": "object", "additionalProperties": false,
 				"properties": object{
 					"path": path, "source_ref": object{"type": "string", "description": "sediment:// reference returned by video_get_metadata."},

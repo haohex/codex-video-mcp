@@ -67,6 +67,17 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+pending='[..]'
+done_mark='[ok]'
+gray=''
+reset=''
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+    pending=$(printf '\033[36m›\033[0m')
+    done_mark=$(printf '\033[32m✓\033[0m')
+    gray=$(printf '\033[90m')
+    reset=$(printf '\033[0m')
+fi
+printf '  %s Downloading newapi-video-mcp (%s/%s)\n' "$pending" "$os" "$arch"
 download "$asset"
 download checksums.txt
 expected=$(awk -v file="$asset" '$2 == file {print $1}' "$tmp/checksums.txt")
@@ -78,6 +89,7 @@ else
     fail "Install sha256sum or shasum"
 fi
 [ -n "$expected" ] && [ "${actual%% *}" = "$expected" ] || fail "SHA256 verification failed"
+printf '  %s Downloaded and verified (sha256)\n' "$done_mark"
 
 mkdir -p "$bin_dir"
 bin=$bin_dir/newapi-video-mcp
@@ -89,7 +101,11 @@ mv -f "$stage" "$bin"
 stage=
 case ":${PATH:-}:" in
     *:"$bin_dir":*) ;;
-    *) printf '%s\n' "Add $bin_dir to PATH for command-line use. Codex uses the absolute path." ;;
+    *)
+        display=$bin_dir
+        case "$bin_dir" in "$HOME"/*) display="~${bin_dir#"$HOME"}" ;; esac
+        printf '  %sTip: add %s to PATH to run newapi-video-mcp directly%s\n' "$gray" "$display" "$reset"
+        ;;
 esac
 if [ "$key_stdin" = no ] && [ ! -t 0 ] && ( : </dev/tty ) 2>/dev/null; then
     "$bin" install --base-url "$url" "$@" </dev/tty

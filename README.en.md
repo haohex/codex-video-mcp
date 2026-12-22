@@ -39,6 +39,39 @@ The installer reuses `NEWAPI_API_KEY` only if `NEWAPI_BASE_URL` is empty or matc
 
 After verifying the video tools, the installer backs up any existing Codex configuration, writes a managed block and saves the private configuration. Install and uninstall manage only the marked block. If an older or manual entry defines `newapi_video` outside the block or uses an inline top-level `mcp_servers` table, back up your configuration and resolve the conflict manually. **Restart Codex** to load the tools.
 
+### After installation
+
+On Linux, a successful install with an existing Codex configuration looks like this in plain text.
+
+```text
+  newapi-video-mcp v0.1.2
+  OpenAI video understanding for Codex
+
+  [ok] Gateway      https://api.example.com
+  [ok] API key      from Codex provider "hex" (env_key)
+  [ok] Video tools  get_metadata, video_view available
+  [ok] Codex        ~/.codex/config.toml  (backup: config.toml.bak-newapi-video-20261222-120000)
+  [ok] Key stored   ~/.config/newapi-video-mcp/config.json (0600)
+
+  Ready. Restart Codex, then ask it about a local video:
+
+    [..] Summarize /path/to/clip.mp4
+    [..] What happens between 0:10 and 0:20 in ~/Videos/demo.mov? Describe the sound too.
+
+  Hearing audio needs a model with audio input (for example gpt-6.3-astra).
+  Uninstall: newapi-video-mcp uninstall
+```
+
+Restart Codex and ask a question in plain language. Replace the example paths with absolute paths to your local videos. To analyze sound, select a model that supports audio input.
+
+- Summarize the main steps in `/path/to/tutorial.mp4`.
+- What changes on screen between 0:10 and 0:20 in `/path/to/demo.mov`? Describe the sound too.
+- When does the first slide appear in `/path/to/talk.webm`?
+
+### WSL and Windows
+
+The Codex CLI in WSL and the Codex app on Windows read separate configurations. Run the installer on the side you use: the Linux command inside WSL, the PowerShell command on Windows. Use paths for that system, such as `C:\Users\Example\Videos\clip.mp4` on Windows or `/mnt/c/Users/Example/Videos/clip.mp4` in WSL.
+
 ## Manual installation
 
 Download the binary for your OS and architecture and `checksums.txt` from [Releases](https://github.com/haohex/newapi-video-mcp/releases). Verify the SHA-256 checksum, rename the binary to `newapi-video-mcp` (add `.exe` on Windows), and put it in a permanent directory. On Unix, run `chmod +x newapi-video-mcp`. From that directory, run the command below. On Windows use `.\newapi-video-mcp.exe` and set `NEWAPI_API_KEY` first if needed.

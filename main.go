@@ -13,6 +13,13 @@ import (
 
 var version = "dev"
 
+// Codex lists MCP servers by this text before it loads their tools, so it
+// must say when to reach for them.
+const serverInstructions = "Watch and listen to local video files (mp4, mov, mkv, webm, avi, flv, ts; up to 512 MiB) with OpenAI's video understanding. " +
+	"Use these tools whenever the user gives a local video path or asks what a video shows, says or sounds like. " +
+	"Prefer them over extracting frames with ffmpeg: video_view returns sampled frames and the audio track together. " +
+	"Call video_get_metadata for duration and audio availability, then video_view on the time ranges you need."
+
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "version" {
 		fmt.Println(version)
@@ -23,8 +30,7 @@ func main() {
 		case "help", "-h", "--help":
 			fmt.Println(usage)
 		case "install", "uninstall":
-			if err := configure(os.Args[1], os.Args[2:], os.Stdin, os.Stdout); err != nil {
-				fmt.Fprintln(os.Stderr, err)
+			if err := configureCLI(os.Args[1], os.Args[2:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 				if errors.Is(err, keyRequired) {
 					os.Exit(3)
 				}
@@ -58,7 +64,7 @@ func (g *gateway) dispatch(req request) any {
 		default:
 			p.ProtocolVersion = "2025-06-18"
 		}
-		return object{"protocolVersion": p.ProtocolVersion, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "newapi-video-mcp", "version": version}}
+		return object{"protocolVersion": p.ProtocolVersion, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "newapi-video-mcp", "title": "Video understanding", "version": version}, "instructions": serverInstructions}
 	case "ping":
 		return object{}
 	case "tools/list":

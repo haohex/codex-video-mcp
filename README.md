@@ -39,6 +39,39 @@ $env:NEWAPI_BASE_URL='https://api.example.com'; try { irm https://github.com/hao
 
 安装程序验证网关提供视频工具后，先备份已有的 Codex 配置并写入托管标记块，再保存独立配置。安装和卸载只管理标记块。若旧版或手动配置已在块外定义 `newapi_video`，或顶层使用 `mcp_servers` 内联表，请先备份并手动解决冲突。**重启 Codex** 后即可使用。
 
+### 安装后
+
+以 Linux 上已有 Codex 配置为例，安装成功时的纯文本输出如下。
+
+```text
+  newapi-video-mcp v0.1.2
+  OpenAI video understanding for Codex
+
+  [ok] Gateway      https://api.example.com
+  [ok] API key      from Codex provider "hex" (env_key)
+  [ok] Video tools  get_metadata, video_view available
+  [ok] Codex        ~/.codex/config.toml  (backup: config.toml.bak-newapi-video-20261222-120000)
+  [ok] Key stored   ~/.config/newapi-video-mcp/config.json (0600)
+
+  Ready. Restart Codex, then ask it about a local video:
+
+    [..] Summarize /path/to/clip.mp4
+    [..] What happens between 0:10 and 0:20 in ~/Videos/demo.mov? Describe the sound too.
+
+  Hearing audio needs a model with audio input (for example gpt-6.3-astra).
+  Uninstall: newapi-video-mcp uninstall
+```
+
+重启 Codex 后，直接用自然语言提问，把示例路径换成本地视频的绝对路径。要分析声音，请选择支持音频输入的模型。
+
+- 请总结 `/path/to/tutorial.mp4` 中的主要操作步骤。
+- `/path/to/demo.mov` 在 0:10 到 0:20 之间有哪些画面变化？也请描述声音。
+- `/path/to/talk.webm` 中第一张幻灯片在什么时间出现？
+
+### WSL 与 Windows
+
+WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置。在哪一端使用，就在哪一端运行安装命令：WSL 里用上面的 Linux 命令，Windows 上用 PowerShell 命令。视频路径也按各自系统写，例如 Windows 用 `C:\Users\Example\Videos\clip.mp4`，WSL 用 `/mnt/c/Users/Example/Videos/clip.mp4`。
+
 ## 手动安装
 
 从 [Releases](https://github.com/haohex/newapi-video-mcp/releases) 下载对应系统和架构的二进制及 `checksums.txt`。核对 SHA-256 后重命名为 `newapi-video-mcp`（Windows 加 `.exe`），放在固定目录。Unix 上运行 `chmod +x newapi-video-mcp`。在该目录执行以下命令，Windows 请使用 `.\newapi-video-mcp.exe`。Windows 手动安装时可预先设置 `NEWAPI_API_KEY`。

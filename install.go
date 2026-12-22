@@ -20,11 +20,26 @@ import (
 	"time"
 )
 
-const usage = `Usage: newapi-video-mcp [version | help]
-       newapi-video-mcp install [--base-url URL] [--api-key-stdin] [--codex-home DIR] [--yes] [--no-prompt]
-       newapi-video-mcp uninstall [--codex-home DIR]
-Without arguments, run the stdio MCP server.
-Use NEWAPI_BASE_URL if --base-url is omitted. --no-prompt exits 3 when a key is needed.`
+const usage = `Usage
+  newapi-video-mcp [command] [flags]
+  Without arguments, run the stdio MCP server.
+
+Commands
+  install     Check the gateway and configure Codex
+  uninstall   Remove the managed block, private configuration and cache
+  version     Print the version
+  help        Show this help
+
+Flags
+  --codex-home DIR   Codex directory for install or uninstall (CODEX_HOME or ~/.codex)
+  --base-url URL     Gateway for install (defaults to NEWAPI_BASE_URL)
+  --api-key-stdin    Read the installation key from standard input
+  --yes              Reuse a found key without asking
+  --no-prompt        Never prompt; exit 3 if a key is needed
+
+Examples
+  newapi-video-mcp install --base-url https://api.example.com
+  newapi-video-mcp uninstall`
 
 const appName = "newapi-video-mcp"
 
@@ -85,6 +100,11 @@ type toolList struct {
 
 var safeCode = regexp.MustCompile("^[a-zA-Z0-9_.-]{1,80}$")
 
+type probeFailure struct {
+	error
+	hint string
+}
+
 func probeError(status int, code any, key string) error {
 	detail := ""
 	if s, ok := code.(string); ok && safeCode.MatchString(s) && !strings.Contains(s, key) {
@@ -93,41 +113,50 @@ func probeError(status int, code any, key string) error {
 		detail = fmt.Sprintf(", %g", n)
 	}
 	reason := "Gateway rejected tools/list"
+	hint := "Check that the gateway supports video understanding."
 	if status == 401 {
 		reason = "Invalid API key"
+		hint = "Check the key, or run again and enter it"
 	} else if code == "video_no_channel" {
 		reason = "Video channel is not enabled on this site"
+		hint = "Ask the site admin to enable Video understanding on a CPR channel"
 	} else if status == 404 {
-		reason = "This gateway has no video endpoints (needs New API with video understanding, or Codex Proxy RS 3.67 or later)"
+		reason = "Video endpoint not found"
+		hint = "This gateway has no video endpoints. New API needs video support; CPR needs 3.67+"
 	}
-	return fmt.Errorf("%s (HTTP %d%s)", reason, status, detail)
+	return probeFailure{fmt.Errorf("%s (HTTP %d%s)", reason, status, detail), hint}
 }
 
-func checkTools(cfg config) error {
+func checkTools(cfg config) (string, error) {
 	g := gatewayFor(cfg)
 	var list toolList
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	status, data, err := g.postJSON(ctx, "/ps/mcp", object{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 	if err != nil {
-		return err
+		return "", probeFailure{err, "Check the address and your network"}
 	}
 	err = json.Unmarshal(data, &list)
 	if list.Error != nil {
-		return probeError(status, list.Error.Code, cfg.APIKey)
+		return "", probeError(status, list.Error.Code, cfg.APIKey)
 	}
 	if status/100 != 2 {
-		return probeError(status, nil, cfg.APIKey)
+		return "", probeError(status, nil, cfg.APIKey)
 	}
 	if err != nil {
-		return fmt.Errorf("Invalid tools/list response (HTTP %d)", status)
+		return "", fmt.Errorf("Invalid tools/list response (HTTP %d)", status)
 	}
+	available := make(map[string]bool)
 	for _, tool := range list.Result.Tools {
-		if tool.Name == "video_understanding.video_view" {
-			return nil
-		}
+		available[tool.Name] = true
 	}
-	return fmt.Errorf("Gateway tools/list did not include video_understanding.video_view (HTTP %d)", status)
+	if !available["video_understanding.video_view"] {
+		return "", fmt.Errorf("Gateway tools/list did not include video_understanding.video_view (HTTP %d)", status)
+	}
+	if available["video_understanding.get_metadata"] {
+		return "get_metadata, video_view", nil
+	}
+	return "video_view", nil
 }
 
 // Only interpret simple TOML tables and string assignments. Keep the original
@@ -138,8 +167,13 @@ type codexFile struct {
 	blockOffset    int
 	mode           os.FileMode
 	exists         bool
-	providers      []map[string]string
+	providers      []codexProvider
 	topURL         string
+}
+
+type codexProvider struct {
+	name   string
+	values map[string]string
 }
 
 const tomlKey = `(?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')`
@@ -292,7 +326,7 @@ func readCodex(path string) (codexFile, error) {
 			}
 			if credentials && len(section) == 2 && section[0] == "model_providers" {
 				provider = map[string]string{}
-				c.providers = append(c.providers, provider)
+				c.providers = append(c.providers, codexProvider{section[1], provider})
 			}
 			continue
 		}
@@ -340,18 +374,19 @@ func (c codexFile) existingKey(root, home string) (string, string) {
 	if key := os.Getenv("NEWAPI_API_KEY"); allowEnv && key != "" {
 		return key, "NEWAPI_API_KEY"
 	}
-	for _, p := range c.providers {
+	for _, provider := range c.providers {
+		p := provider.values
 		if !sameSite(p["base_url"], root) {
 			continue
 		}
 		if key := p["experimental_bearer_token"]; key != "" {
-			return key, "Codex model provider (experimental_bearer_token)"
+			return key, provider.source(key, "experimental_bearer_token")
 		}
 		if !allowEnv && strings.EqualFold(p["env_key"], "NEWAPI_API_KEY") {
 			continue
 		}
 		if key := os.Getenv(p["env_key"]); key != "" {
-			return key, "Codex model provider (env_key)"
+			return key, provider.source(key, "env_key")
 		}
 	}
 	if sameSite(c.topURL, root) {
@@ -363,6 +398,11 @@ func (c codexFile) existingKey(root, home string) (string, string) {
 		}
 	}
 	return "", ""
+}
+
+func (p codexProvider) source(key, field string) string {
+	name := strings.ReplaceAll(p.name, key, "[redacted]")
+	return fmt.Sprintf("Codex provider %q (%s)", name, field)
 }
 
 func readKey(r io.Reader) (string, error) {
@@ -390,7 +430,7 @@ func promptKey(tty *os.File) (string, error) {
 		return "", errors.New("Cannot disable terminal echo; use --api-key-stdin")
 	}
 	defer func() { stty("echo"); fmt.Fprintln(tty) }()
-	fmt.Fprint(tty, "API key (New API token or CPR Client Key): ")
+	fmt.Fprint(tty, "Paste your API key (New API token or CPR Client Key, input hidden): ")
 	line := make(chan string, 1)
 	go func() { s, _ := readKey(tty); line <- s }()
 	select {
@@ -404,19 +444,17 @@ func promptKey(tty *os.File) (string, error) {
 	}
 }
 
-func chooseKey(c codexFile, home, root string, stdin, yes, noPrompt bool, in io.Reader, out io.Writer) (string, error) {
+func chooseKey(c codexFile, home, root string, stdin, yes, noPrompt bool, in io.Reader, out io.Writer) (string, string, error) {
 	if stdin {
-		return readKey(in)
+		key, err := readKey(in)
+		return key, "entered", err
 	}
 	key, source := c.existingKey(root, home)
-	if key != "" {
-		fmt.Fprintln(out, "Using the API key from "+source)
-	}
 	if noPrompt || yes && key != "" {
 		if key == "" {
-			return "", keyRequired
+			return "", "", keyRequired
 		}
-		return key, nil
+		return key, "from " + source, nil
 	}
 	terminal := "/dev/tty"
 	if runtime.GOOS == "windows" {
@@ -425,29 +463,31 @@ func chooseKey(c codexFile, home, root string, stdin, yes, noPrompt bool, in io.
 	tty, err := os.OpenFile(terminal, os.O_RDWR, 0)
 	if err != nil {
 		if key != "" {
-			return key, nil
+			return key, "from " + source, nil
 		}
-		return "", keyRequired
+		return "", "", keyRequired
 	}
 	defer tty.Close()
 	if key != "" {
-		fmt.Fprintf(out, "Use this key for %s? [Y/n] ", root)
+		label := strings.TrimSuffix(strings.TrimSuffix(source, " (env_key)"), " (experimental_bearer_token)")
+		fmt.Fprintf(out, "  Use the API key from %s? [Y/n] ", label)
 		answer, err := bufio.NewReader(tty).ReadString('\n')
 		if err != nil {
-			return "", errors.New("Confirmation cancelled")
+			return "", "", errors.New("Confirmation cancelled")
 		}
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "", "y", "yes":
-			return key, nil
+			return key, "from " + source, nil
 		case "n", "no":
 		default:
-			return "", errors.New("Confirmation cancelled")
+			return "", "", errors.New("Confirmation cancelled")
 		}
 	}
 	if runtime.GOOS == "windows" {
-		return "", keyRequired
+		return "", "", keyRequired
 	}
-	return promptKey(tty)
+	key, err = promptKey(tty)
+	return key, "entered", err
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
@@ -517,7 +557,7 @@ func (c codexFile) installed(exe, configFile string) string {
 	return text + block
 }
 
-func (c codexFile) rewrite(path, text string, out io.Writer) (string, error) {
+func (c codexFile) rewrite(path, text string) (string, error) {
 	current, err := snapshot(path)
 	if err != nil || current.target != c.target || current.exists != c.exists || current.mode != c.mode || current.original != c.original {
 		return "", errors.New("Codex config.toml changed. Retry the command.")
@@ -532,9 +572,6 @@ func (c codexFile) rewrite(path, text string, out io.Writer) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintln(out, "Codex backup:", backup)
-	} else {
-		fmt.Fprintln(out, "Creating Codex configuration:", path)
 	}
 	return backup, atomicWrite(path, []byte(text), c.mode)
 }
@@ -567,25 +604,47 @@ func savePrivate(path string, data []byte) error {
 	return atomicWrite(path, data, 0600)
 }
 
-func configure(action string, args []string, in io.Reader, out io.Writer) error {
+func configureCLI(action string, args []string, in io.Reader, out, errOut io.Writer) (result error) {
 	fs := flag.NewFlagSet(action, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	home := fs.String("codex-home", os.Getenv("CODEX_HOME"), "")
 	var base string
-	var stdin, yes, noPrompt bool
+	var stdin bool
+	var opts struct{ yes, noPrompt bool }
+	fs.BoolVar(&opts.yes, "yes", false, "")
+	fs.BoolVar(&opts.noPrompt, "no-prompt", false, "")
 	if action == "install" {
 		fs.StringVar(&base, "base-url", os.Getenv("NEWAPI_BASE_URL"), "")
 		fs.BoolVar(&stdin, "api-key-stdin", false, "")
-		fs.BoolVar(&yes, "yes", false, "")
-		fs.BoolVar(&noPrompt, "no-prompt", false, "")
 	}
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(out, usage)
 			return nil
 		}
+		fmt.Fprintln(errOut, usage)
 		return errors.New(usage)
 	}
+	ui := newUI(out)
+	failure := newUI(errOut)
+	step := "Codex"
+	// PowerShell retries with hidden input when automatic lookup exits 3.
+	lookup := runtime.GOOS == "windows" && opts.noPrompt && !stdin && os.Getenv("NEWAPI_VIDEO_MCP_PS_LOOKUP") == "1"
+	if !lookup {
+		ui.title()
+	}
+	defer func() {
+		if result == nil || lookup && errors.Is(result, keyRequired) {
+			return
+		}
+		if lookup {
+			ui.title()
+		}
+		failure.step("✗", step, result.Error())
+		if probe, ok := result.(probeFailure); ok {
+			failure.note("    " + probe.hint)
+		}
+	}()
 	if *home == "" {
 		dir, err := os.UserHomeDir()
 		if err != nil {
@@ -616,13 +675,23 @@ func configure(action string, args []string, in io.Reader, out io.Writer) error 
 	}
 	if action == "uninstall" {
 		if c.blockOffset >= 0 {
-			if _, err = c.rewrite(toml, c.kept, out); err != nil {
+			backup, err := c.rewrite(toml, c.kept)
+			if err != nil {
 				return err
 			}
+			ui.step("✓", step, "Removed managed block from "+codexDetail(c.target, backup))
+		} else {
+			ui.step("✓", step, "No managed block found")
 		}
+		step = "Key file"
 		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
+		} else if err == nil {
+			ui.step("✓", step, "Deleted "+displayPath(path))
+		} else {
+			ui.step("✓", step, "Already absent")
 		}
+		step = "Cache"
 		dir, err := cacheDir()
 		if err != nil {
 			return err
@@ -630,9 +699,12 @@ func configure(action string, args []string, in io.Reader, out io.Writer) error 
 		if err = os.RemoveAll(filepath.Join(dir, appName)); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "Uninstalled. Remove the binary manually:", exe)
+		ui.step("✓", step, "Cleared "+displayPath(filepath.Join(dir, appName)))
+		fmt.Fprintln(out)
+		ui.note("Remove the binary: " + removeCommand(exe))
 		return nil
 	}
+	step = "Gateway"
 	root := siteRoot(base)
 	if root == "" {
 		return errors.New("Provide --base-url or NEWAPI_BASE_URL")
@@ -640,32 +712,51 @@ func configure(action string, args []string, in io.Reader, out io.Writer) error 
 	if err := validateRoot(root); err != nil {
 		return err
 	}
-	key, err := chooseKey(c, *home, root, stdin, yes, noPrompt, in, out)
+	step = "API key"
+	key, source, err := chooseKey(c, *home, root, stdin, opts.yes, opts.noPrompt, in, out)
 	if err != nil {
 		return err
 	}
+	if lookup {
+		ui.title()
+		lookup = false
+	}
+	ui.step("✓", "Gateway", strings.ReplaceAll(root, key, "[redacted]"))
+	ui.step("✓", step, source)
+	step = "Video tools"
 	cfg := config{root, key}
-	if err = checkTools(cfg); err != nil {
+	clear := ui.checking()
+	names, err := checkTools(cfg)
+	clear()
+	if err != nil {
 		return err
 	}
+	ui.step("✓", step, names+" available")
+	step = "Key stored"
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return errors.New("Cannot encode configuration")
 	}
 	// Keep the previous private file in place until the Codex write succeeds.
 	text := c.installed(exe, path)
-	backup, err := c.rewrite(toml, text, out)
+	step = "Codex"
+	backup, err := c.rewrite(toml, text)
 	if err != nil {
 		return err
 	}
+	ui.step("✓", step, codexDetail(c.target, backup))
+	step = "Key stored"
 	if err = savePrivate(path, data); err != nil {
 		if restoreErr := c.rollback(backup, text); restoreErr != nil {
 			return fmt.Errorf("Cannot save private configuration (%w). Codex rollback failed: %v", err, restoreErr)
 		}
 		return fmt.Errorf("Cannot save private configuration (%w). Codex configuration restored.", err)
 	}
-	fmt.Fprintln(out, "Binary:", exe)
-	fmt.Fprintln(out, "Configuration:", path)
-	fmt.Fprintln(out, "Restart Codex to load the video tools.")
+	detail := displayPath(path)
+	if runtime.GOOS != "windows" {
+		detail += " (0600)"
+	}
+	ui.step("✓", step, detail)
+	ui.ready()
 	return nil
 }
