@@ -84,7 +84,9 @@ Use `--api-key-stdin` only when running the binary directly. It reads one line b
 
 ## Usage and configuration
 
-Give Codex an absolute local video path and ask it to inspect a time range. `video_get_metadata` returns duration, dimensions, frame rate and a `source_ref`. `video_view` accepts a path or reference, start and end times, frame rate and modalities. Supported containers up to 512 MiB include MP4, MOV, M4V, 3GP, Matroska, WebM, AVI, FLV and MPEG-TS.
+Give Codex an absolute local video path and ask it to describe what happens between seconds 2 and 5. Codex first calls `get_metadata` for duration, dimensions, frame rate, audio availability and a `source_ref`. It passes that reference to `video_view`. Set `start` and `end` in seconds and use `fps` to control sampling. For sound, use a model that supports audio input and include `audio` in `modalities`. To continue, pass `next_cursor` as `cursor` and keep the other arguments unchanged.
+
+Local files can be up to 512 MiB. Tests confirmed decoding for MP4, MOV, MKV, WebM and MPEG-TS. AVI and FLV pass the local header check, but the official service cannot decode them.
 
 Common errors: `Invalid API key` means the key is wrong; `Video channel is not enabled on this site` means the New API site has no video channel; `This gateway has no video endpoints` means the gateway is too old (CPR needs 3.67 or later).
 
@@ -95,11 +97,19 @@ At runtime the server selects the first applicable pair. An incomplete pair prod
 3. The default `newapi-video-mcp/config.json` containing `base_url` and `api_key`. Its configuration root is `$XDG_CONFIG_HOME` or `~/.config` on Linux, `~/Library/Application Support` on macOS and `%APPDATA%` on Windows.
 4. `OPENAI_BASE_URL` and `OPENAI_API_KEY` if no explicit path is set and the default file is absent.
 
+## Differences from built-in Codex video tools
+
+The two tools use the same names, descriptions and parameter rules as the official Codex tools. Each server process fetches definitions from the gateway on the first tool listing and falls back to a bundled copy. The official service validates tool arguments.
+
+- This MCP server requires separate installation and handles local file checks and uploads.
+- Results retain text, images and audio in `content` and omit `structuredContent` so Codex keeps the media.
+- When the client supplies a `progressToken`, the server reports upload and review progress. Codex 0.179 does not display these messages.
+
 ## Privacy
 
 The installer saves a plaintext key in its own configuration (Unix directory mode `0700`, file mode `0600`). It keeps the key out of the Codex entry and storage requests. Protect configuration files and backups. Videos go directly over HTTPS to the OpenAI storage URL supplied by your gateway. The gateway handles filenames, sizes, signed download URLs, tool calls and extracted media. Only upload videos you have permission to share.
 
-Upload records are reused for 20 hours. Keep `newapi-video-mcp/uploads.json` in your user cache private because it contains temporary signed download URLs. If a reference expires, calls with a path retry the upload once.
+Upload records are reused for 20 hours. Keep `newapi-video-mcp/uploads.json` in your user cache private. It contains local paths, sizes, modification times and temporary signed download URLs. If a reference expires, the server retries the upload once when the original file's size and modification time still match. If the file changed or the record is missing, call `get_metadata` again with the local path.
 
 ## Uninstall
 

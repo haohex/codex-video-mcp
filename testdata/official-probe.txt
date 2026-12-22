@@ -1,0 +1,99 @@
+META clip.mp4: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 12.0,
+  "has_audio": true,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META clip.mov: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 12.0,
+  "has_audio": true,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META clip.mkv: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 12.023,
+  "has_audio": true,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META clip.webm: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 4.008,
+  "has_audio": true,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META clip.avi: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: The video could not be read or decoded. Try a personal MP4 or WebM attachment.
+META clip.ts: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 4.017049886621315,
+  "has_audio": true,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META clip.flv: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: The video could not be read or decoded. Try a personal MP4 or WebM attachment.
+META noaudio.mp4: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 4.08,
+  "has_audio": false,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META long.mp4: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 130.0,
+  "has_audio": true,
+  "height": 1080,
+  "source_fps": 30.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 1920
+}
+VIEW defaults: HTTP 200 isError=False n=25 kinds=12img/0aud/13txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,12.0],"frame_count":12,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW frames only: HTTP 200 isError=False n=5 kinds=2img/0aud/3txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[2.0,4.0],"frame_count":2,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW audio only: HTTP 200 isError=False n=3 kinds=0img/1aud/2txt sc=True :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[2.0,4.0],"frame_count":0,"audio_status":"present","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW metadata only []: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,12.0],"frame_count":0,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW dup modalities: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: McpServerError: Provide exactly one of file or source_ref. For source_ref, use the upload pointer or the reference returned by get_metadata. Use a positive window up to three hours, 0 < fps <= 60, and a 16–2048 pixel resolution.
+VIEW bad modality: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: modalities[0] [enum]: Value 'video' not in allowed enum
+VIEW res int 180: HTTP 200 isError=False n=5 kinds=2img/0aud/3txt sc=True img0=320x180 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,2.0],"frame_count":2,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW res int 2048: HTTP 200 isError=False n=3 kinds=1img/0aud/2txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,1.0],"frame_count":1,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW res int 15: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: resolution [minimum]: Value 15.0 < minimum 16
+VIEW res obj: HTTP 200 isError=False n=3 kinds=1img/0aud/2txt sc=True img0=320x100 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,1.0],"frame_count":1,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW res str low: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: resolution [type]: Expected type ['integer'], got str
+VIEW res float: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: resolution [type]: Expected type ['integer'], got float
+VIEW fps 0: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: fps [exclusiveMinimum]: Value 0.0 <= exclusiveMinimum 0
+VIEW fps 0.5: HTTP 200 isError=False n=13 kinds=6img/0aud/7txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,12.0],"frame_count":6,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW fps 60: HTTP 200 isError=False n=25 kinds=12img/0aud/13txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,1.0],"frame_count":12,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":"CURSOR.12.0"}
+VIEW fps 61: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: fps [maximum]: Value 61.0 > maximum 60
+VIEW start neg: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: Parameters failed connector schema validation: start [minimum]: Value -1.0 < minimum 0
+VIEW end<=start: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: McpServerError: Provide exactly one of file or source_ref. For source_ref, use the upload pointer or the reference returned by get_metadata. Use a positive window up to three hours, 0 < fps <= 60, and a 16–2048 pixel resolution.
+VIEW end beyond: HTTP 200 isError=False n=5 kinds=2img/0aud/3txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[10.0,12.0],"frame_count":2,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW start beyond: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: The requested window is outside the video duration.
+VIEW null end: HTTP 200 isError=False n=25 kinds=12img/0aud/13txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,12.0],"frame_count":12,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW bad cursor: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: This cursor belongs to a different video or window. Restart without a cursor.
+VIEW bad ref pattern: HTTP 400 ERROR {"message": "The video file is unavailable for this client.", "type": "invalid_request_error", "code": "video_file_unavailable", "param": "file_id"}
+VIEW extra arg: HTTP 200 isError=False n=25 kinds=12img/0aud/13txt sc=True img0=640x360 image/png :: {"duration_seconds":12.0,"video_duration_seconds":12.0,"width":640,"height":360,"source_fps":25.0,"has_audio":true,"window_seconds":[0.0,12.0],"frame_count":12,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":null}
+VIEW no source_ref: HTTP 400 ERROR {"message": "Invalid video file or tool arguments.", "type": "invalid_request_error", "code": "invalid_video_request"}
+LONG p1: HTTP 200 isError=False n=25 kinds=12img/0aud/13txt sc=True img0=640x360 image/png :: {"duration_seconds":130.0,"video_duration_seconds":130.0,"width":1920,"height":1080,"source_fps":30.0,"has_audio":true,"window_seconds":[0.0,130.0],"frame_count":12,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":"CURSOR.12.0"}
+LONG meta: {"duration_seconds": 130.0, "video_duration_seconds": 130.0, "width": 1920, "height": 1080, "source_fps": 30.0, "has_audio": true, "window_seconds": [0.0, 130.0], "frame_count": 12, "audio_status": "not_requested", "timestamp_basis": "research_fps_grid", "next_cursor": "CURSOR.12.0"}
+LONG p2: HTTP 200 isError=False n=25 kinds=12img/0aud/13txt sc=True img0=640x360 image/png :: {"duration_seconds":130.0,"video_duration_seconds":130.0,"width":1920,"height":1080,"source_fps":30.0,"has_audio":true,"window_seconds":[0.0,130.0],"frame_count":12,"audio_status":"not_requested","timestamp_basis":"research_fps_grid","next_cursor":"CURSOR.24.0"}
+LONG p2 changed fps: HTTP 200 isError=True n=1 kinds=0img/0aud/1txt sc=True :: This cursor belongs to a different video or window. Restart without a cursor.
+LONG audio 130s: HTTP 200 isError=False n=7 kinds=0img/3aud/4txt sc=True :: {"duration_seconds":130.0,"video_duration_seconds":130.0,"width":1920,"height":1080,"source_fps":30.0,"has_audio":true,"window_seconds":[0.0,130.0],"frame_count":0,"audio_status":"present","timestamp_basis":"research_fps_grid","next_cursor":"CURSOR.0.720000"}
+META meta extra fields: HTTP 200 isError=False n=1 kinds=0img/0aud/1txt sc=True :: {
+  "duration_seconds": 12.0,
+  "has_audio": true,
+  "height": 360,
+  "source_fps": 25.0,
+  "source_ref": "sediment://file_REDACTED",
+  "width": 640
+}
+META meta missing url: HTTP 400 ERROR {"message": "Invalid video file or tool arguments.", "type": "invalid_request_error", "code": "invalid_video_request"}
+META meta sediment as path: HTTP 400 ERROR {"message": "The video file is unavailable for this client.", "type": "invalid_request_error", "code": "video_file_unavailable", "param": "file_id"}
+META meta source_ref: HTTP 400 ERROR {"message": "Invalid video file or tool arguments.", "type": "invalid_request_error", "code": "invalid_video_request"}

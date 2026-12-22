@@ -1,0 +1,270 @@
+{
+ "tools": [
+  {
+   "name": "video_understanding.video_view",
+   "title": "Video Understanding_video_view",
+   "description": "Inspect an MP4 or WebM. Use the selected upload's exact sediment://file_… pointer as source_ref without a workspace download. For a workspace_path or local path without a pointer, call get_metadata first and copy the returned source_ref unchanged. If Work supplies only a library_file_id, use Library prepare_materialize for that attachment when permitted. Reuse the reference for every window and page. For metadata alone, set modalities to []. For a time range, use start and end in seconds. Request frames and audio when the active model supports audio tool results. Use sparse fps for an overview or dense fps for detail. Copy next_cursor from the first text block and keep the other arguments the same to get the next page.",
+   "inputSchema": {
+    "$defs": {
+     "FrameBounds": {
+      "additionalProperties": false,
+      "properties": {
+       "height": {
+        "maximum": 2048,
+        "minimum": 16,
+        "title": "Height",
+        "type": "integer"
+       },
+       "width": {
+        "maximum": 2048,
+        "minimum": 16,
+        "title": "Width",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "width",
+       "height"
+      ],
+      "title": "FrameBounds",
+      "type": "object"
+     }
+    },
+    "additionalProperties": false,
+    "properties": {
+     "cursor": {
+      "anyOf": [
+       {
+        "maxLength": 96,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Copy next_cursor from a previous page. Keep the file, window and media settings the same.",
+      "title": "Cursor"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Exclusive end in seconds. It must be after start and at most 10,800 seconds later. Defaults to up to ten minutes after start, within the sample limit.",
+      "title": "End"
+     },
+     "fps": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "title": "Fps",
+      "type": "number"
+     },
+     "modalities": {
+      "description": "Request each modality at most once. Use an empty list for metadata only.",
+      "items": {
+       "enum": [
+        "frames",
+        "audio"
+       ],
+       "type": "string"
+      },
+      "maxItems": 2,
+      "title": "Modalities",
+      "type": "array",
+      "uniqueItems": true
+     },
+     "resolution": {
+      "anyOf": [
+       {
+        "maximum": 2048,
+        "minimum": 16,
+        "type": "integer"
+       },
+       {
+        "$ref": "#/$defs/FrameBounds"
+       }
+      ],
+      "default": 360,
+      "description": "Maximum short side in pixels, or exact output width and height.",
+      "title": "Resolution"
+     },
+     "source_ref": {
+      "description": "Copy the selected video's exact sediment://file_… pointer or source_ref from get_metadata. For a Library transfer of that upload, use sediment:// followed by the returned file_id starting with file_. Never use or prefix library_file_id (libfile_…).",
+      "maxLength": 1024,
+      "pattern": "^sediment://file_[a-zA-Z0-9_-]+$",
+      "title": "Source Ref",
+      "type": "string"
+     },
+     "start": {
+      "default": 0.0,
+      "description": "Inclusive start in seconds.",
+      "minimum": 0,
+      "title": "Start",
+      "type": "number"
+     }
+    },
+    "required": [
+     "source_ref"
+    ],
+    "title": "ReferenceViewArguments",
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "openai/toolInvocation/invoking": "Reviewing video",
+    "openai/toolInvocation/invoked": "Reviewed video"
+   }
+  },
+  {
+   "name": "video_understanding.get_metadata",
+   "title": "Video Understanding_get_metadata",
+   "description": "For a sediment://file_… upload pointer, call video_view directly. Otherwise call once with the selected attachment or local path. For a Work workspace copy, set path to workspace_path. Returns video duration, dimensions, frame rate, audio availability, and the source_ref to pass to video_view for subsequent windows and pages.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "path": {
+      "additionalProperties": false,
+      "description": "Exact uploaded video path.",
+      "properties": {
+       "download_url": {
+        "maxLength": 32768,
+        "title": "Download Url",
+        "type": "string"
+       },
+       "file_id": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "title": "File Id",
+        "type": "string"
+       },
+       "file_name": {
+        "anyOf": [
+         {
+          "maxLength": 1024,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "File Name"
+       },
+       "mime_type": {
+        "anyOf": [
+         {
+          "maxLength": 255,
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Mime Type"
+       },
+       "sha256": {
+        "anyOf": [
+         {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Sha256"
+       }
+      },
+      "required": [
+       "file_id",
+       "download_url"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "type": "object"
+   },
+   "outputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "duration_seconds": {
+      "description": "Video duration in seconds.",
+      "type": "number"
+     },
+     "has_audio": {
+      "description": "Whether audio is available for this video.",
+      "type": "boolean"
+     },
+     "height": {
+      "description": "Video height in pixels.",
+      "type": "integer"
+     },
+     "source_fps": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Source frame rate in frames per second, or null if unavailable."
+     },
+     "source_ref": {
+      "anyOf": [
+       {
+        "maxLength": 1024,
+        "pattern": "^sediment://file_[a-zA-Z0-9_-]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Copy into video_view.source_ref for every window or page."
+     },
+     "width": {
+      "description": "Video width in pixels.",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "duration_seconds",
+     "width",
+     "height",
+     "source_fps",
+     "has_audio"
+    ],
+    "type": "object"
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "openWorldHint": false
+   },
+   "_meta": {
+    "openai/toolInvocation/invoking": "Checking video details",
+    "openai/toolInvocation/invoked": "Checked video details"
+   }
+  }
+ ]
+}

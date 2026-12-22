@@ -23,6 +23,10 @@ type gateway struct {
 	prefix       string
 	configErr    error
 	uploads      sync.Map
+	toolsOnce    sync.Once
+	tools        []object
+	replacements sync.Map
+	recoveries   sync.Map
 }
 
 func newGateway() *gateway {
@@ -70,7 +74,7 @@ func validateRoot(root string) error {
 	return nil
 }
 
-var unavailable = errors.New("Video reference unavailable. Retry with the local path to upload again.")
+var unavailable = errors.New("Video reference unavailable. Call get_metadata again with the absolute local video path.")
 
 func (g *gateway) postJSON(ctx context.Context, path string, input any) (int, []byte, error) {
 	b, err := json.Marshal(input)
@@ -95,20 +99,40 @@ func (g *gateway) postJSON(ctx context.Context, path string, input any) (int, []
 	return resp.StatusCode, data, nil
 }
 
+func decodeJSON(data []byte, output any) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	if err := d.Decode(output); err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(data[d.InputOffset():])) != 0 {
+		return errors.New("Trailing JSON data")
+	}
+	return nil
+}
+
 func (g *gateway) post(ctx context.Context, path string, input, output any) error {
 	status, data, err := g.postJSON(ctx, path, input)
 	if err != nil {
 		return err
 	}
-	var envelope struct{ Error *struct{ Code any } }
+	var envelope struct {
+		Error *struct {
+			Code    any
+			Message string
+		}
+	}
 	if json.Unmarshal(data, &envelope) == nil && envelope.Error != nil {
 		switch envelope.Error.Code {
 		case "video_file_unavailable", "video_file_channel_unavailable":
 			return unavailable
 		}
+		if path == "/ps/mcp" && envelope.Error.Message != "" {
+			return errors.New(envelope.Error.Message)
+		}
 		return fmt.Errorf("Gateway rejected %s (HTTP %d)", pathStage(path), status)
 	}
-	if status/100 != 2 || json.Unmarshal(data, output) != nil {
+	if status/100 != 2 || decodeJSON(data, output) != nil {
 		return fmt.Errorf("Unexpected %s response (HTTP %d)", pathStage(path), status)
 	}
 	return nil
@@ -131,8 +155,29 @@ type ticket struct {
 	Headers map[string]string `json:"upload_headers"`
 }
 
-func (g *gateway) put(t ticket, file *os.File, size int64) error {
-	req, err := http.NewRequest("PUT", t.URL, io.NewSectionReader(file, 0, size))
+type uploadMeter struct {
+	updates          *progress
+	message          string
+	size, sent, next int64
+}
+
+func (m *uploadMeter) Write(b []byte) (int, error) {
+	m.sent += int64(len(b))
+	for m.next <= 10 && m.sent*10 >= m.next*m.size {
+		m.updates.send(m.message, float64(m.next*m.size)/10, m.size)
+		m.next++
+	}
+	return len(b), nil
+}
+
+func (g *gateway) put(t ticket, file *os.File, size int64, updates *progress) error {
+	var body io.Reader = io.NewSectionReader(file, 0, size)
+	if updates != nil && size > 0 {
+		message := fmt.Sprintf("Uploading video (%.1f MiB)", float64(size)/(1<<20))
+		updates.send(message, 0, size)
+		body = io.TeeReader(body, &uploadMeter{updates: updates, message: message, size: size, next: 1})
+	}
+	req, err := http.NewRequest("PUT", t.URL, body)
 	if err != nil || req.URL.User != nil || req.URL.Hostname() == "" || req.URL.Scheme != "https" {
 		return errors.New("Invalid storage URL")
 	}
@@ -167,21 +212,27 @@ func supportedVideo(b []byte) bool {
 		len(b) >= 189 && b[0] == 0x47 && b[188] == 0x47
 }
 
-func (g *gateway) upload(path string, info os.FileInfo) (entry, error) {
-	var e entry
+func openVideo(path string, info os.FileInfo) (*os.File, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return e, errors.New("Cannot open local video")
+		return nil, errors.New("Cannot open local video")
 	}
-	defer f.Close()
 	if actual, err := f.Stat(); err != nil || !os.SameFile(info, actual) || actual.Size() != info.Size() || !actual.ModTime().Equal(info.ModTime()) {
-		return e, errors.New("Video changed before upload")
+		f.Close()
+		return nil, errors.New("Video changed before upload")
 	}
 	var header [189]byte
 	n, err := f.ReadAt(header[:], 0)
 	if (err != nil && err != io.EOF) || !supportedVideo(header[:n]) {
-		return e, errors.New("Not a supported video file")
+		f.Close()
+		return nil, errors.New("Not a supported video file")
 	}
+	return f, nil
+}
+
+func (g *gateway) upload(f *os.File, info os.FileInfo, updates *progress) (entry, error) {
+	var e entry
+	path := f.Name()
 	var t ticket
 	if err := g.post(context.Background(), "/files", object{"file_name": filepath.Base(path), "file_size": info.Size(), "use_case": "codex"}, &t); err != nil {
 		return e, err
@@ -189,9 +240,10 @@ func (g *gateway) upload(path string, info os.FileInfo) (entry, error) {
 	if t.ID == "" || t.ID == "." || t.ID == ".." || strings.ContainsAny(t.ID, "/?#") {
 		return e, errors.New("Invalid file ID")
 	}
-	if err := g.put(t, f, info.Size()); err != nil {
+	if err := g.put(t, f, info.Size(), updates); err != nil {
 		return e, err
 	}
+	updates.send("Confirming upload", 0, 0)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for {
@@ -203,7 +255,7 @@ func (g *gateway) upload(path string, info os.FileInfo) (entry, error) {
 			return e, err
 		}
 		if result.Status == "success" && result.URL != "" {
-			return entry{t.ID, result.URL, time.Now()}, nil
+			return entry{ID: t.ID, URL: result.URL, Written: time.Now(), Path: path, Size: info.Size(), MtimeNS: info.ModTime().UnixNano()}, nil
 		}
 		if result.Status != "retry" {
 			return e, errors.New("Upload confirmation failed")

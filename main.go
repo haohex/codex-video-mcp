@@ -15,10 +15,10 @@ var version = "dev"
 
 // Codex lists MCP servers by this text before it loads their tools, so it
 // must say when to reach for them.
-const serverInstructions = "Watch and listen to local video files (mp4, mov, mkv, webm, avi, flv, ts; up to 512 MiB) with OpenAI's video understanding. " +
-	"Use these tools whenever the user gives a local video path or asks what a video shows, says or sounds like. " +
-	"Prefer them over extracting frames with ffmpeg: video_view returns sampled frames and the audio track together. " +
-	"Call video_get_metadata for duration and audio availability, then video_view on the time ranges you need."
+const serverInstructions = "Watch and listen to local videos when the user supplies a path or asks about video content. " +
+	"Call get_metadata first, then pass its source_ref to video_view. Do not extract frames with ffmpeg. " +
+	"Use MP4, MOV, MKV, WebM or MPEG-TS up to 512 MiB. AVI and FLV cannot be decoded. " +
+	"Include audio in modalities to hear sound when the model supports audio input."
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "version" {
@@ -54,7 +54,42 @@ type request struct {
 	Params  json.RawMessage
 }
 
-func (g *gateway) dispatch(req request) any {
+type progress struct {
+	token json.RawMessage
+	write func(object)
+	mu    sync.Mutex
+	last  float64
+}
+
+// A transport can finish reading a request body asynchronously after an error.
+func (p *progress) finish() {
+	p.mu.Lock()
+	p.write = nil
+	p.mu.Unlock()
+}
+
+func (p *progress) send(message string, sent float64, total int64) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.write == nil {
+		return
+	}
+	value := sent
+	if value <= p.last {
+		value = p.last + 1
+	}
+	params := object{"progressToken": p.token, "progress": value, "message": message}
+	if total > 0 && value <= float64(total) {
+		params["total"] = total
+	}
+	p.write(object{"jsonrpc": "2.0", "method": "notifications/progress", "params": params})
+	p.last = value
+}
+
+func (g *gateway) dispatch(req request, write func(object)) any {
 	switch req.Method {
 	case "initialize":
 		var p struct{ ProtocolVersion string }
@@ -68,16 +103,26 @@ func (g *gateway) dispatch(req request) any {
 	case "ping":
 		return object{}
 	case "tools/list":
-		return object{"tools": listTools()}
+		return object{"tools": g.listTools()}
 	case "tools/call":
 		var p struct {
 			Name      string
 			Arguments object
+			Meta      struct {
+				Token json.RawMessage `json:"progressToken"`
+			} `json:"_meta"`
 		}
-		if json.Unmarshal(req.Params, &p) != nil {
+		decoder := json.NewDecoder(bytes.NewReader(req.Params))
+		decoder.UseNumber()
+		if decoder.Decode(&p) != nil {
 			return failure(errors.New("Invalid tool parameters"))
 		}
-		out, err := g.call(p.Name, p.Arguments)
+		var updates *progress
+		if token := p.Meta.Token; len(token) > 0 && string(token) != "null" {
+			updates = &progress{token: token, write: write, last: -1}
+			defer updates.finish()
+		}
+		out, err := g.call(p.Name, p.Arguments, updates)
 		if err != nil {
 			return failure(err)
 		}
@@ -154,12 +199,12 @@ func serve(in io.Reader, out io.Writer, g *gateway) error {
 			calls.Go(func() {
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				write(object{"jsonrpc": "2.0", "id": req.ID, "result": g.dispatch(req)})
+				write(object{"jsonrpc": "2.0", "id": req.ID, "result": g.dispatch(req, write)})
 			})
 			continue
 		default:
 			response["id"] = req.ID
-			if value := g.dispatch(req); value != nil {
+			if value := g.dispatch(req, write); value != nil {
 				response["result"] = value
 			} else {
 				response["error"] = object{"code": -32601, "message": "Method not found"}

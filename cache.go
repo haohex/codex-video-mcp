@@ -16,6 +16,9 @@ type entry struct {
 	ID      string    `json:"file_id"`
 	URL     string    `json:"download_url"`
 	Written time.Time `json:"written_at"`
+	Path    string    `json:"path"`
+	Size    int64     `json:"size"`
+	MtimeNS int64     `json:"mtime_ns"`
 }
 
 func (g *gateway) cacheKey(info os.FileInfo, path string) string {
@@ -93,7 +96,54 @@ func updateCache(key string, value entry, remove bool) error {
 	return nil
 }
 
-func (g *gateway) cachedUpload(key, path string, info os.FileInfo) (entry, error) {
+// Match the original gateway and credential as well as the file identity.
+func (g *gateway) localReference(id string) (string, os.FileInfo, error) {
+	c, _, err := readCache()
+	if err != nil {
+		return "", nil, err
+	}
+	for key, e := range c {
+		if e.ID != id || e.Path == "" {
+			continue
+		}
+		info, err := localVideo(e.Path)
+		if err == nil && info.Size() == e.Size && info.ModTime().UnixNano() == e.MtimeNS && g.cacheKey(info, e.Path) == key {
+			return e.Path, info, nil
+		}
+	}
+	return "", nil, unavailable
+}
+
+type recovery struct {
+	done  chan struct{}
+	value entry
+	err   error
+}
+
+// Join before looking up the old ID. Its disk record can disappear while
+// the leader is still publishing the new reference.
+func (g *gateway) recoverUpload(id string, refresh func() (entry, error)) (entry, error) {
+	r := &recovery{done: make(chan struct{})}
+	if pending, loaded := g.recoveries.LoadOrStore(id, r); loaded {
+		leader := pending.(*recovery)
+		<-leader.done
+		return leader.value, leader.err
+	}
+	defer g.recoveries.Delete(id)
+	defer close(r.done)
+	if replacement, ok := g.replacements.Load(id); ok {
+		r.value = replacement.(entry)
+	} else {
+		r.value, r.err = refresh()
+		if r.err == nil && r.value.ID != id {
+			g.replacements.Store(id, r.value)
+		}
+	}
+	return r.value, r.err
+}
+
+func (g *gateway) cachedUpload(path string, info os.FileInfo, stale string, updates *progress) (entry, error) {
+	key := g.cacheKey(info, path)
 	// Wait for an identical in-flight upload, then check the disk again.
 	done := make(chan struct{})
 	for {
@@ -105,14 +155,24 @@ func (g *gateway) cachedUpload(key, path string, info os.FileInfo) (entry, error
 	}
 	defer close(done)
 	defer g.uploads.Delete(key)
+	f, err := openVideo(path, info)
+	if err != nil {
+		return entry{}, err
+	}
+	defer f.Close()
 	c, _, err := readCache()
 	if err != nil {
 		return entry{}, err
 	}
-	if e, ok := c[key]; ok {
+	if e, ok := c[key]; ok && e.ID != stale {
+		// Older records have the same cache key but no reverse lookup fields.
+		if e.Path == "" {
+			e.Path, e.Size, e.MtimeNS = path, info.Size(), info.ModTime().UnixNano()
+			return e, updateCache(key, e, false)
+		}
 		return e, nil
 	}
-	e, err := g.upload(path, info)
+	e, err := g.upload(f, info, updates)
 	if err != nil {
 		return entry{}, err
 	}

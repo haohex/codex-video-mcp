@@ -84,7 +84,9 @@ WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置�
 
 ## 使用和配置
 
-请向 Codex 提供本地视频的绝对路径，例如让它读取时长并分析第 2 至 5 秒的画面和声音。`video_get_metadata` 返回时长、尺寸、帧率和 `source_ref`。`video_view` 接受路径或该引用，可指定时间段、采样率和媒体类型。支持最大 512 MiB 的 MP4、MOV、M4V、3GP、Matroska、WebM、AVI、FLV 和 MPEG-TS 文件。
+给 Codex 本地视频的绝对路径，例如让它分析第 2 至 5 秒的画面和声音。Codex 先用 `get_metadata` 读取时长、尺寸、帧率、音轨信息和 `source_ref`，再把这个引用传给 `video_view`。可用 `start`、`end` 指定秒数，用 `fps` 控制采样率。要听声音，请使用支持音频输入的模型，并在 `modalities` 中包含 `audio`。翻页时把 `next_cursor` 传给 `cursor`，其他参数保持不变。
+
+本地文件上限为 512 MiB。实测可解码 MP4、MOV、MKV、WebM 和 MPEG-TS。AVI 和 FLV 可通过本地文件头检查，但官方服务无法解码。
 
 常见错误：`Invalid API key` 是密钥无效；`Video channel is not enabled on this site` 是 New API 站点没有开启视频渠道；`This gateway has no video endpoints` 是网关版本不支持（CPR 需 3.67 以上）。
 
@@ -95,11 +97,19 @@ WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置�
 3. 默认位置的 `newapi-video-mcp/config.json`，字段为 `base_url` 和 `api_key`。其父级配置根目录在 Linux 为 `$XDG_CONFIG_HOME` 或 `~/.config`，macOS 为 `~/Library/Application Support`，Windows 为 `%APPDATA%`。
 4. 未指定路径且默认文件不存在时使用 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY`。
 
+## 与官方原版的差异
+
+两个工具的名称、说明和参数规则与官方 Codex 一致。服务进程首次列出工具时从网关读取定义，失败时使用内置副本。官方服务负责参数校验。
+
+- 本工具需要单独安装，由本地 MCP 服务校验和上传视频。
+- 结果保留 `content` 中的文本、图像和音频，省略 `structuredContent`，避免 Codex 丢弃媒体。
+- 客户端提供 `progressToken` 时，服务会报告上传和读取进度。Codex 0.179 不显示这些进度文案。
+
 ## 隐私
 
 密钥以明文保存在独立配置中（Unix 目录 `0700`、文件 `0600`），不会写入 Codex 配置或发往存储。请保护配置和备份。原始视频通过 HTTPS 直传网关指定的 OpenAI 存储，不经过网关。网关会处理文件名、大小、签名下载地址、工具请求和返回的媒体。仅上传获准分享的视频。
 
-上传记录可复用 20 小时。用户缓存目录下的 `newapi-video-mcp/uploads.json` 含临时签名下载地址，请勿分享。引用失效时，按路径调用会自动重传一次。
+上传记录可复用 20 小时。用户缓存目录下的 `newapi-video-mcp/uploads.json` 含本地路径、文件大小、修改时间和临时签名下载地址，请勿分享。引用失效时，若缓存中的原文件大小和修改时间均未变，服务会自动重传一次。若原文件已变更或记录缺失，请重新用 `get_metadata` 读取本地路径。
 
 ## 卸载
 

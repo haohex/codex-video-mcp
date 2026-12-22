@@ -74,7 +74,15 @@ func setup(t *testing.T, failures int32, code string) *fixture {
 					Arguments object
 				}
 			}
-			if json.NewDecoder(r.Body).Decode(&call) != nil || call.Method != "tools/call" {
+			if json.NewDecoder(r.Body).Decode(&call) != nil {
+				t.Error("invalid upstream JSON")
+				return
+			}
+			if call.Method == "tools/list" {
+				fmt.Fprintf(w, `{"result":%s}`, officialTools)
+				return
+			}
+			if call.Method != "tools/call" {
 				t.Error("invalid upstream call")
 			}
 			args := call.Params.Arguments
@@ -89,11 +97,19 @@ func setup(t *testing.T, failures int32, code string) *fixture {
 			}
 			switch call.Params.Name {
 			case "video_understanding.get_metadata":
-				if !reflect.DeepEqual(args["path"], map[string]any{"file_id": "file-1", "download_url": "mock-download"}) {
+				if !reflect.DeepEqual(args["path"], map[string]any{"file_id": "file-1", "download_url": "mock-download", "file_name": "clip"}) {
 					t.Error("invalid metadata reference")
 				}
 				fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"metadata"}]}}`)
 			case "video_understanding.video_view":
+				if args["cursor"] == "unrelated" {
+					fmt.Fprint(w, `{"result":{"isError":true,"content":[{"type":"text","text":"Parameters failed connector schema validation: resolution [type]: cursor is not an integer"}]}}`)
+					return
+				}
+				if args["cursor"] == "previous" {
+					fmt.Fprint(w, `{"result":{"isError":true,"content":[{"type":"text","text":"This cursor belongs to a different video or window. Restart without a cursor."}]}}`)
+					return
+				}
 				if args["source_ref"] != "sediment://file-1" || args["path"] != nil || args["start"] != float64(2) {
 					t.Error("invalid view arguments")
 				}
@@ -139,7 +155,7 @@ func TestStdio(t *testing.T) {
 	input := fmt.Sprintf(`{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"2025-03-26"}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
-{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"video_get_metadata","arguments":{"path":%q}}}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_metadata","arguments":{"path":%q}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"video_view","arguments":{"path":%q,"start":2}}}
 {"jsonrpc":"2.0","id":5,"method":"ping"}
 {"jsonrpc":"2.0","id":6,"method":"other"}`, f.path, f.path)
@@ -191,8 +207,8 @@ func TestUnavailable(t *testing.T) {
 func TestReferenceAndValidation(t *testing.T) {
 	f := setup(t, 1, "video_file_unavailable")
 	g := newGateway()
-	for _, a := range []object{{"path": "relative"}, {"path": filepath.Dir(f.path)}, {"path": f.path, "source_ref": "sediment://file-1"}, {"source_ref": "sediment://file-1"}} {
-		if _, err := g.call("video_view", a); err == nil {
+	for _, a := range []object{{"path": "relative"}, {"path": filepath.Dir(f.path)}, {"source_ref": "sediment://file-1"}} {
+		if _, err := g.call("video_view", a, nil); err == nil {
 			t.Fatal("expected error")
 		}
 	}
@@ -208,7 +224,7 @@ func TestConfiguration(t *testing.T) {
 	} {
 		t.Setenv("NEWAPI_BASE_URL", tc.base)
 		t.Setenv("NEWAPI_API_KEY", tc.key)
-		if _, err := newGateway().call("video_get_metadata", object{"path": f.path}); err == nil || !strings.Contains(err.Error(), tc.missing) {
+		if _, err := newGateway().call("get_metadata", object{"path": f.path}, nil); err == nil || !strings.Contains(err.Error(), tc.missing) {
 			t.Fatal("missing configuration not identified")
 		}
 	}
@@ -222,7 +238,7 @@ func TestConfiguration(t *testing.T) {
 			t.Error("incorrect HTTP policy", host)
 		}
 	}
-	if err := f.g.put(ticket{URL: "http://localhost"}, nil, 0); err == nil || err.Error() != "Invalid storage URL" {
+	if err := f.g.put(ticket{URL: "http://localhost"}, nil, 0, nil); err == nil || err.Error() != "Invalid storage URL" {
 		t.Fatal("HTTP storage accepted")
 	}
 }
@@ -237,7 +253,7 @@ func TestVideoHeader(t *testing.T) {
 	if os.WriteFile(f.path, []byte("RIFF0000WAVE"), 0600) != nil {
 		t.Fatal("fixture creation failed")
 	}
-	_, err := f.g.call("video_get_metadata", object{"path": f.path})
+	_, err := f.g.call("get_metadata", object{"path": f.path}, nil)
 	if err == nil || err.Error() != "Not a supported video file" || f.uploads.Load()+f.calls.Load()+f.puts.Load() != 0 {
 		t.Fatal("invalid video was not rejected locally")
 	}
@@ -245,13 +261,13 @@ func TestVideoHeader(t *testing.T) {
 
 func TestRedaction(t *testing.T) {
 	f := setup(t, 1, "echo")
-	out, err := f.g.call("video_get_metadata", object{"path": f.path})
-	if err != nil || !out.IsError || len(out.Content) != 1 || string(out.Content[0]) != `{"type":"text","text":"failed [download_url]"}` {
+	out, err := f.g.call("get_metadata", object{"path": f.path}, nil)
+	if err != nil || out.IsError == nil || !*out.IsError || len(out.Content) != 1 || string(out.Content[0]) != `{"type":"text","text":"failed [download_url]"}` {
 		t.Fatal("tool error redaction failed")
 	}
 	out = result{Content: []json.RawMessage{json.RawMessage(`{"text":"a\u0026b a&b"}`)}}
-	out.redact("a&b")
-	if out.IsError || string(out.Content[0]) != `{"text":"[download_url] [download_url]"}` {
+	out.redact(redactor{download: "a&b"})
+	if out.IsError != nil || string(out.Content[0]) != `{"text":"[download_url] [download_url]"}` {
 		t.Fatal("escaped URL redaction failed")
 	}
 }
@@ -263,8 +279,8 @@ func TestMergeCache(t *testing.T) {
 	if err != nil || err2 != nil {
 		t.Fatal("cache setup failed")
 	}
-	a["a"] = entry{"one", "mock", time.Now()}
-	b["b"] = entry{"two", "mock", time.Now()}
+	a["a"] = entry{ID: "one", URL: "mock", Written: time.Now()}
+	b["b"] = entry{ID: "two", URL: "mock", Written: time.Now()}
 	if updateCache("a", a["a"], false) != nil || updateCache("b", b["b"], false) != nil || updateCache("a", b["b"], true) != nil {
 		t.Fatal("cache save failed")
 	}
