@@ -102,7 +102,7 @@ At runtime the server selects the first applicable pair. An incomplete pair prod
 The two tools use the same names, descriptions and parameter rules as the official Codex tools. Each server process fetches definitions from the gateway on the first tool listing and falls back to a bundled copy. The official service validates tool arguments.
 
 - This MCP server requires separate installation and handles local file checks and uploads.
-- Results retain text, images and audio in `content` and omit `structuredContent` so Codex keeps the media.
+- Results forward `content`, `structuredContent` and `isError` as received (signed download URLs and keys are masked); `get_metadata` carries the official `outputSchema`.
 - When the client supplies a `progressToken`, the server reports upload and review progress. Codex 0.179 does not display these messages.
 
 ## Privacy

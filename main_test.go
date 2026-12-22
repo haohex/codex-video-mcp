@@ -172,7 +172,7 @@ func TestStdio(t *testing.T) {
 	}
 	var expected any
 	json.Unmarshal([]byte(media), &expected)
-	if !reflect.DeepEqual(replies[3]["result"], map[string]any{"content": expected}) {
+	if !reflect.DeepEqual(replies[3]["result"], map[string]any{"content": expected, "structuredContent": map[string]any{"ignored": true}}) {
 		t.Fatal("unexpected media result")
 	}
 	if replies[4]["result"] == nil || replies[5]["error"].(map[string]any)["code"] != float64(-32601) {

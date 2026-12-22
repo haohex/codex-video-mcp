@@ -102,7 +102,7 @@ WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置�
 两个工具的名称、说明和参数规则与官方 Codex 一致。服务进程首次列出工具时从网关读取定义，失败时使用内置副本。官方服务负责参数校验。
 
 - 本工具需要单独安装，由本地 MCP 服务校验和上传视频。
-- 结果保留 `content` 中的文本、图像和音频，省略 `structuredContent`，避免 Codex 丢弃媒体。
+- 结果原样转发 `content`、`structuredContent`、`isError`（签名下载地址和密钥会被遮蔽）；`get_metadata` 带官方 `outputSchema`。
 - 客户端提供 `progressToken` 时，服务会报告上传和读取进度。Codex 0.179 不显示这些进度文案。
 
 ## 隐私

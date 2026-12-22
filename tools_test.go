@@ -54,6 +54,9 @@ func TestOfficialTools(t *testing.T) {
 		if !reflect.DeepEqual(tool["inputSchema"], schema) {
 			t.Fatal("unexpected input schema")
 		}
+		if !reflect.DeepEqual(tool["outputSchema"], upstream["outputSchema"]) {
+			t.Fatal("output schema changed")
+		}
 		meta := tool["_meta"].(object)
 		if len(meta) != 2 || !reflect.DeepEqual(meta, upstream["_meta"]) || meta["openai/toolInvocation/invoking"] == nil || meta["openai/toolInvocation/invoked"] == nil {
 			t.Fatal("unexpected invocation metadata")
@@ -168,9 +171,9 @@ func TestPassThrough(t *testing.T) {
 					t.Error("arguments changed")
 				}
 				if tc.name == "get_metadata" {
-					fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"mock-download"}],"isError":false,"structuredContent":{}}}`)
+					fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"mock-download"}],"isError":false,"structuredContent":{"source_ref":"mock-download","fps":1.0}}}`)
 				} else {
-					fmt.Fprintf(w, `{"result":{"content":[{"type":"text","text":%q}],"isError":true}}`, schemaError)
+					fmt.Fprintf(w, `{"result":{"content":[{"type":"text","text":%q}],"isError":true,"structuredContent":{"error":%q,"error_code":"INVALID_ARGUMENT"}}}`, schemaError, schemaError)
 				}
 			}))
 			defer s.Close()
@@ -184,8 +187,12 @@ func TestPassThrough(t *testing.T) {
 			if tc.name == "get_metadata" {
 				want = "[download_url]"
 			}
-			if got["structuredContent"] != nil || got["isError"] != (tc.name == "video_view") || got["content"].([]any)[0].(object)["text"] != want {
+			if got["isError"] != (tc.name == "video_view") || got["content"].([]any)[0].(object)["text"] != want {
 				t.Fatal("result changed")
+			}
+			structured := got["structuredContent"].(object)
+			if tc.name == "get_metadata" && (structured["source_ref"] != "[download_url]" || structured["fps"] != 1.0) || tc.name == "video_view" && (structured["error"] != schemaError || structured["error_code"] != "INVALID_ARGUMENT") {
+				t.Fatal("structured content changed")
 			}
 		})
 	}
@@ -443,5 +450,18 @@ func TestProgress(t *testing.T) {
 	replies = rpc(t, f.g, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"video_view","_meta":{"progressToken":0},"arguments":{"source_ref":"sediment://file-1","start":2}}}`)
 	if len(replies) != 2 || replies[0]["params"].(object)["message"] != "Reviewing video" || replies[0]["params"].(object)["progressToken"] != float64(0) || replies[1]["id"] != float64(2) {
 		t.Fatal("bad review progress")
+	}
+}
+
+func TestStructuredContentNull(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"ok"}],"isError":false,"structuredContent":null}}`)
+	}))
+	defer s.Close()
+	g := gatewayFor(config{s.URL, "fixture"})
+	replies := rpc(t, g, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"video_view","arguments":{"source_ref":"sediment://file_a"}}}`)
+	got := replies[0]["result"].(object)
+	if value, ok := got["structuredContent"]; !ok || value != nil {
+		t.Fatal("explicit null structuredContent not forwarded")
 	}
 }

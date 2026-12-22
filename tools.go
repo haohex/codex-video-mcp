@@ -16,12 +16,14 @@ import (
 type object = map[string]any
 type result struct {
 	Content []json.RawMessage `json:"content"`
-	IsError *bool             `json:"isError,omitempty"`
+	// Forwarded as received, including an explicit null.
+	StructuredContent json.RawMessage `json:"structuredContent,omitempty"`
+	IsError           *bool           `json:"isError,omitempty"`
 }
 
 func failure(err error) result {
 	block, _ := json.Marshal(object{"type": "text", "text": err.Error()})
-	return result{[]json.RawMessage{block}, new(true)}
+	return result{Content: []json.RawMessage{block}, IsError: new(true)}
 }
 
 //go:embed official_tools.json
@@ -96,7 +98,11 @@ func (d toolDefinitions) localTools() []object {
 			schema = maps.Clone(schema)
 			schema["properties"] = props
 		}
-		selected[name] = object{"name": name, "title": strings.TrimPrefix(title, "Video Understanding_"), "description": desc, "inputSchema": schema, "annotations": annotations, "_meta": object{invoking: before, invoked: after}}
+		local := object{"name": name, "title": strings.TrimPrefix(title, "Video Understanding_"), "description": desc, "inputSchema": schema, "annotations": annotations, "_meta": object{invoking: before, invoked: after}}
+		if output, ok := tool["outputSchema"].(object); ok && output["type"] == "object" {
+			local["outputSchema"] = output
+		}
+		selected[name] = local
 	}
 	if len(selected) != 2 {
 		return nil
@@ -332,6 +338,9 @@ func (r *result) redact(s redactor) {
 			continue
 		}
 		r.Content[i] = s.cleanJSON(block, 0)
+	}
+	if bytes.Contains(r.StructuredContent, []byte(s.key)) && s.key != "" || s.download != "" && bytes.Contains(r.StructuredContent, []byte(s.download)) || bytes.ContainsRune(r.StructuredContent, '\\') {
+		r.StructuredContent = s.cleanJSON(r.StructuredContent, 0)
 	}
 }
 
