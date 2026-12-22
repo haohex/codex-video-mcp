@@ -21,7 +21,10 @@ func configure(action string, args []string, in io.Reader, out io.Writer) error 
 
 func isolatedHome(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, k := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "AppData"} {
 		t.Setenv(k, dir)
 	}

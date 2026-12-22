@@ -76,9 +76,16 @@ func (u installUI) ready() {
 
 func displayPath(path string) string {
 	home, err := os.UserHomeDir()
-	if err == nil {
-		rel, err := filepath.Rel(home, path)
-		if err == nil && filepath.IsLocal(rel) {
+	if err != nil {
+		return path
+	}
+	// Config paths are resolved through symlinks; match either form of home.
+	homes := []string{home}
+	if real, err := filepath.EvalSymlinks(home); err == nil && real != home {
+		homes = append(homes, real)
+	}
+	for _, h := range homes {
+		if rel, err := filepath.Rel(h, path); err == nil && filepath.IsLocal(rel) {
 			return filepath.Join("~", rel)
 		}
 	}
