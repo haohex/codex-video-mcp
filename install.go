@@ -538,7 +538,11 @@ func serverTable(exe, configFile string) string {
 	// JSON string escapes for paths are also valid in TOML basic strings.
 	quoted, _ := json.Marshal(exe)
 	cfg, _ := json.Marshal(configFile)
-	return blockStart + "\n[mcp_servers.newapi_video]\ncommand = " + string(quoted) + "\ntool_timeout_sec = 900\nenv = { NEWAPI_VIDEO_MCP_CONFIG = " + string(cfg) + " }\n" + blockEnd + "\n"
+	return blockStart + "\n[mcp_servers.newapi_video]\ncommand = " + string(quoted) + "\ntool_timeout_sec = 900\n" +
+		// Declare both tools on every turn instead of hiding them behind tool
+		// search or Code Mode, so the model calls them directly.
+		"omit_tools_from = [\"deferred\", \"code_mode\"]\n" +
+		"env = { NEWAPI_VIDEO_MCP_CONFIG = " + string(cfg) + " }\n" + blockEnd + "\n"
 }
 
 func (c codexFile) installed(exe, configFile string) string {

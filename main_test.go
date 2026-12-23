@@ -238,7 +238,8 @@ func TestConfiguration(t *testing.T) {
 			t.Error("incorrect HTTP policy", host)
 		}
 	}
-	if err := f.g.put(ticket{URL: "http://localhost"}, nil, 0, nil); err == nil || err.Error() != "Invalid storage URL" {
+	info, _ := os.Stat(f.path)
+	if err := f.g.put(ticket{URL: "http://localhost"}, nil, info, nil); err == nil || err.Error() != "Invalid storage URL" {
 		t.Fatal("HTTP storage accepted")
 	}
 }

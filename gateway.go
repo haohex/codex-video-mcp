@@ -170,8 +170,42 @@ func (m *uploadMeter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (g *gateway) put(t ticket, file *os.File, size int64, updates *progress) error {
-	var body io.Reader = io.NewSectionReader(file, 0, size)
+var errChanged = errors.New("The video changed during upload. Try again after it is fully written.")
+
+// unchanged reports whether the open file still has the size and modification
+// time it had when the upload started.
+func unchanged(f *os.File, info os.FileInfo) error {
+	now, err := f.Stat()
+	if err != nil || now.Size() != info.Size() || !now.ModTime().Equal(info.ModTime()) {
+		return errChanged
+	}
+	return nil
+}
+
+// guardedReader stops the upload as soon as the file being read changes.
+type guardedReader struct {
+	r    io.Reader
+	f    *os.File
+	info os.FileInfo
+	read int64
+	next int64
+}
+
+func (g *guardedReader) Read(b []byte) (int, error) {
+	n, err := g.r.Read(b)
+	g.read += int64(n)
+	if g.read >= g.next || err == io.EOF {
+		g.next = g.read + 4<<20
+		if changed := unchanged(g.f, g.info); changed != nil {
+			return n, changed
+		}
+	}
+	return n, err
+}
+
+func (g *gateway) put(t ticket, file *os.File, info os.FileInfo, updates *progress) error {
+	size := info.Size()
+	var body io.Reader = &guardedReader{r: io.NewSectionReader(file, 0, size), f: file, info: info}
 	if updates != nil && size > 0 {
 		message := fmt.Sprintf("Uploading video (%.1f MiB)", float64(size)/(1<<20))
 		updates.send(message, 0, size)
@@ -195,6 +229,9 @@ func (g *gateway) put(t ticket, file *os.File, size int64, updates *progress) er
 	}
 	resp, err := g.storage.Do(req)
 	if err != nil {
+		if errors.Is(err, errChanged) {
+			return errChanged
+		}
 		return errors.New("Storage upload failed or timed out")
 	}
 	defer resp.Body.Close()
@@ -240,7 +277,10 @@ func (g *gateway) upload(f *os.File, info os.FileInfo, updates *progress) (entry
 	if t.ID == "" || t.ID == "." || t.ID == ".." || strings.ContainsAny(t.ID, "/?#") {
 		return e, errors.New("Invalid file ID")
 	}
-	if err := g.put(t, f, info.Size(), updates); err != nil {
+	if err := g.put(t, f, info, updates); err != nil {
+		return e, err
+	}
+	if err := unchanged(f, info); err != nil {
 		return e, err
 	}
 	updates.send("Confirming upload", 0, 0)

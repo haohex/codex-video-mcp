@@ -103,6 +103,8 @@ The two tools use the same names, descriptions and parameter rules as the offici
 
 - This MCP server requires separate installation and handles local file checks and uploads.
 - Results forward `content`, `structuredContent` and `isError` as received (signed download URLs and keys are masked); `get_metadata` carries the official `outputSchema`.
+- The installer sets `omit_tools_from = ["deferred", "code_mode"]` for this server, so Codex declares both tools on every turn and the model calls them directly instead of searching for them first. Existing users can rerun the install command to update the entry.
+- If the video is rewritten during upload (size or modification time changes), the upload stops and is neither confirmed nor cached.
 - When the client supplies a `progressToken`, the server reports upload and review progress. Codex 0.179 does not display these messages.
 
 ## Privacy

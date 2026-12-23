@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -530,5 +532,57 @@ func TestCachedURLRenewal(t *testing.T) {
 	}
 	if _, err := g.call("get_metadata", object{"path": path}, nil); err != nil || confirmed != 1 {
 		t.Fatal("fresh URL should be reused without confirming again")
+	}
+}
+
+func TestUploadStopsWhenFileChanges(t *testing.T) {
+	for _, mode := range []string{"during", "after"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, k := range []string{"HOME", "XDG_CACHE_HOME", "LocalAppData"} {
+				t.Setenv(k, dir)
+			}
+			path := filepath.Join(dir, "clip.mp4")
+			// Larger than one guard interval so the check runs mid-upload.
+			putFixture(t, path, "\x00\x00\x00\x18ftypmp42"+strings.Repeat("x", 9<<20))
+			var confirmed, called int
+			storage := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				buf := make([]byte, 5<<20)
+				io.ReadFull(r.Body, buf)
+				if mode == "during" {
+					os.WriteFile(path, []byte("\x00\x00\x00\x18ftypmp42 rewritten"), 0600)
+				}
+				io.Copy(io.Discard, r.Body)
+				if mode == "after" {
+					f, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+					f.WriteString("more")
+					f.Close()
+				}
+				w.WriteHeader(201)
+			}))
+			defer storage.Close()
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/openai/backend-api/files":
+					fmt.Fprintf(w, `{"file_id":"file_x","upload_url":%q}`, storage.URL)
+				case "/v1/openai/backend-api/files/file_x/uploaded":
+					confirmed++
+					fmt.Fprint(w, `{"status":"success","download_url":"https://s.example/f"}`)
+				default:
+					called++
+					fmt.Fprint(w, `{"result":{"content":[{"type":"text","text":"ok"}]}}`)
+				}
+			}))
+			defer api.Close()
+			g := gatewayFor(config{api.URL, "fixture"})
+			g.storage.Transport = storage.Client().Transport
+			_, err := g.call("get_metadata", object{"path": path}, nil)
+			if !errors.Is(err, errChanged) || confirmed != 0 || called != 0 {
+				t.Fatalf("changed file was not rejected: err=%v confirmed=%d called=%d", err, confirmed, called)
+			}
+			if c, _, _ := readCache(); len(c) != 0 {
+				t.Fatal("changed upload was cached")
+			}
+		})
 	}
 }

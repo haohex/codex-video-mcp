@@ -216,6 +216,9 @@ func TestProbeFailureWritesNothing(t *testing.T) {
 }
 
 func TestWindowsCommand(t *testing.T) {
+	if !strings.Contains(serverTable("/bin/v", "c.json"), "\nomit_tools_from = [\"deferred\", \"code_mode\"]\n") {
+		t.Fatal("tools must be declared directly")
+	}
 	if !strings.Contains(serverTable("C:\\Program Files\\video.exe", "config.json"), "command = \"C:\\\\Program Files\\\\video.exe\"") {
 		t.Fatal("incorrect path escaping")
 	}

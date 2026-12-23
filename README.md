@@ -103,6 +103,8 @@ WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置�
 
 - 本工具需要单独安装，由本地 MCP 服务校验和上传视频。
 - 结果原样转发 `content`、`structuredContent`、`isError`（签名下载地址和密钥会被遮蔽）；`get_metadata` 带官方 `outputSchema`。
+- 安装时为本服务写入 `omit_tools_from = ["deferred", "code_mode"]`：Codex 每轮直接把两个工具交给模型，模型第一步就调用它们，不必先搜索工具。已安装用户重新运行安装命令即可更新配置。
+- 上传过程中若视频被改写（大小或修改时间变化），立即中止，不确认、不缓存。
 - 客户端提供 `progressToken` 时，服务会报告上传和读取进度。Codex 0.179 不显示这些进度文案。
 
 ## 隐私
