@@ -122,9 +122,7 @@ func setup(t *testing.T, failures int32, code string) *fixture {
 		}
 	}))
 	t.Cleanup(api.Close)
-	t.Setenv("NEWAPI_BASE_URL", "")
-	t.Setenv("NEWAPI_VIDEO_MCP_CONFIG", "")
-	t.Setenv("NEWAPI_API_KEY", "")
+	clearVideoEnv(t)
 	t.Setenv("OPENAI_BASE_URL", api.URL+"/v1/")
 	t.Setenv("OPENAI_API_KEY", "dummy-secret")
 	f.g = newGateway()
@@ -220,10 +218,10 @@ func TestReferenceAndValidation(t *testing.T) {
 func TestConfiguration(t *testing.T) {
 	f := setup(t, 0, "")
 	for _, tc := range []struct{ base, key, missing string }{
-		{f.g.root, "", "NEWAPI_API_KEY"}, {"", "dummy-secret", "NEWAPI_BASE_URL"},
+		{f.g.root, "", "CODEX_VIDEO_API_KEY"}, {"", "dummy-secret", "CODEX_VIDEO_BASE_URL"},
 	} {
-		t.Setenv("NEWAPI_BASE_URL", tc.base)
-		t.Setenv("NEWAPI_API_KEY", tc.key)
+		t.Setenv("CODEX_VIDEO_BASE_URL", tc.base)
+		t.Setenv("CODEX_VIDEO_API_KEY", tc.key)
 		if _, err := newGateway().call("get_metadata", object{"path": f.path}, nil); err == nil || !strings.Contains(err.Error(), tc.missing) {
 			t.Fatal("missing configuration not identified")
 		}
@@ -325,8 +323,8 @@ func TestConcurrentStdio(t *testing.T) {
 		fmt.Fprint(w, `{"result":{"content":[]}}`)
 	}))
 	defer server.Close()
-	t.Setenv("NEWAPI_BASE_URL", server.URL)
-	t.Setenv("NEWAPI_API_KEY", "dummy-secret")
+	t.Setenv("CODEX_VIDEO_BASE_URL", server.URL)
+	t.Setenv("CODEX_VIDEO_API_KEY", "dummy-secret")
 	var input strings.Builder
 	for id := 1; id <= 6; id++ {
 		fmt.Fprintf(&input, `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"video_view","arguments":{"source_ref":"sediment://file-1"}}}`+"\n", id)

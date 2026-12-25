@@ -6,7 +6,10 @@ fail() {
     exit 1
 }
 
-url=${NEWAPI_BASE_URL:-}
+url=${CODEX_VIDEO_BASE_URL:-}
+if [ -z "$url" ] && [ -z "${CODEX_VIDEO_API_KEY:-}" ]; then
+    url=${NEWAPI_BASE_URL:-}
+fi
 bin_dir=$HOME/.local/bin
 key_stdin=no
 remaining=$#
@@ -27,7 +30,7 @@ while [ "$remaining" -gt 0 ]; do
             ;;
     esac
 done
-[ -n "$url" ] || fail "Set NEWAPI_BASE_URL or supply --base-url URL"
+[ -n "$url" ] || fail "Set CODEX_VIDEO_BASE_URL or supply --base-url URL"
 [ -n "$bin_dir" ] || fail "Empty --bin-dir"
 case "$bin_dir" in /*) ;; *) bin_dir=$PWD/$bin_dir ;; esac
 case "$(uname -s)" in
@@ -41,14 +44,14 @@ case "$(uname -m)" in
     *) fail "Unsupported architecture" ;;
 esac
 
-base=https://github.com/haohex/newapi-video-mcp/releases
-version=${NEWAPI_VIDEO_MCP_VERSION:-}
+base=https://github.com/haohex/codex-video-mcp/releases
+version=${CODEX_VIDEO_MCP_VERSION:-${NEWAPI_VIDEO_MCP_VERSION:-}}
 case "$version" in
     '') base=$base/latest/download ;;
     *[!A-Za-z0-9._-]*|.|..) fail "Invalid release version" ;;
     *) base=$base/download/$version ;;
 esac
-asset=newapi-video-mcp_${os}_$arch
+asset=codex-video-mcp_${os}_$arch
 download() {
     if command -v curl >/dev/null 2>&1; then
         curl -fsSL --proto '=https' "$base/$1" -o "$tmp/$1"
@@ -59,7 +62,7 @@ download() {
     fi
 }
 
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/newapi-video-mcp.XXXXXXXX")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/.codex-video-mcp.XXXXXXXX")
 stage=
 cleanup() {
     rm -rf "$tmp"
@@ -77,7 +80,7 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
     gray=$(printf '\033[90m')
     reset=$(printf '\033[0m')
 fi
-printf '  %s Downloading newapi-video-mcp (%s/%s)\n' "$pending" "$os" "$arch"
+printf '  %s Downloading codex-video-mcp (%s/%s)\n' "$pending" "$os" "$arch"
 download "$asset"
 download checksums.txt
 expected=$(awk -v file="$asset" '$2 == file {print $1}' "$tmp/checksums.txt")
@@ -92,9 +95,9 @@ fi
 printf '  %s Downloaded and verified (sha256)\n' "$done_mark"
 
 mkdir -p "$bin_dir"
-bin=$bin_dir/newapi-video-mcp
+bin=$bin_dir/codex-video-mcp
 [ ! -d "$bin" ] || fail "Destination is a directory"
-stage=$(mktemp "$bin_dir/.newapi-video-mcp.XXXXXXXX")
+stage=$(mktemp "$bin_dir/.codex-video-mcp.XXXXXXXX")
 cp "$tmp/$asset" "$stage"
 chmod 0755 "$stage"
 mv -f "$stage" "$bin"
@@ -104,9 +107,16 @@ case ":${PATH:-}:" in
     *)
         display=$bin_dir
         case "$bin_dir" in "$HOME"/*) display="~${bin_dir#"$HOME"}" ;; esac
-        printf '  %sTip: add %s to PATH to run newapi-video-mcp directly%s\n' "$gray" "$display" "$reset"
+        printf '  %sTip: add %s to PATH to run codex-video-mcp directly%s\n' "$gray" "$display" "$reset"
         ;;
 esac
+old=$bin_dir/newapi-video-mcp
+if [ "$bin_dir" = "$HOME/.local/bin" ] && [ ! -L "$bin_dir" ] && [ ! -L "$old" ]; then
+    # The installer also checks the command from the previous managed block.
+    set -- "$@" --remove-legacy-binary
+elif [ -f "$old" ]; then
+    printf 'Check the previous binary manually: %s\n' "$old" >&2
+fi
 if [ "$key_stdin" = no ] && [ ! -t 0 ] && ( : </dev/tty ) 2>/dev/null; then
     "$bin" install --base-url "$url" "$@" </dev/tty
 else

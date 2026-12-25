@@ -33,7 +33,7 @@ func readCache() (cache, string, error) {
 	if err != nil {
 		return nil, "", errors.New("Cannot locate upload cache")
 	}
-	path := filepath.Join(dir, "newapi-video-mcp", "uploads.json")
+	path := filepath.Join(dir, appName, "uploads.json")
 	c := cache{}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -84,7 +84,7 @@ func updateCache(key string, value entry, remove bool) error {
 	if os.MkdirAll(dir, 0700) != nil {
 		return failure
 	}
-	f, err := os.CreateTemp(dir, ".uploads-*")
+	f, err := os.CreateTemp(dir, ".codex-video-uploads-*")
 	if err != nil {
 		return failure
 	}

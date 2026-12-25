@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,7 @@ import (
 )
 
 const usage = `Usage
-  newapi-video-mcp [command] [flags]
+  codex-video-mcp [command] [flags]
   Without arguments, run the stdio MCP server.
 
 Commands
@@ -32,16 +33,17 @@ Commands
 
 Flags
   --codex-home DIR   Codex directory for install or uninstall (CODEX_HOME or ~/.codex)
-  --base-url URL     Gateway for install (defaults to NEWAPI_BASE_URL)
+  --base-url URL     Gateway for install (defaults to CODEX_VIDEO_BASE_URL)
   --api-key-stdin    Read the installation key from standard input
   --yes              Reuse a found key without asking
   --no-prompt        Never prompt; exit 3 if a key is needed
 
 Examples
-  newapi-video-mcp install --base-url https://api.example.com
-  newapi-video-mcp uninstall`
+  codex-video-mcp install --base-url https://api.example.com
+  codex-video-mcp uninstall`
 
-const appName = "newapi-video-mcp"
+const appName = "codex-video-mcp"
+const legacyApp = "newapi-video-mcp"
 
 var keyRequired = errors.New("API key required")
 
@@ -51,21 +53,32 @@ type config struct {
 }
 
 func configPath() (string, error) {
+	return appConfigPath(appName)
+}
+
+func appConfigPath(name string) (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", errors.New("Cannot locate user configuration directory")
 	}
-	return filepath.Abs(filepath.Join(dir, appName, "config.json"))
+	return filepath.Abs(filepath.Join(dir, name, "config.json"))
 }
 
 func runtimeConfig() (config, string, error) {
 	env := func(prefix string) config {
 		return config{os.Getenv(prefix + "BASE_URL"), os.Getenv(prefix + "API_KEY")}
 	}
-	if c := env("NEWAPI_"); c != (config{}) {
-		return c, "NEWAPI_", nil
+	if c := env("CODEX_VIDEO_"); c != (config{}) {
+		return c, "CODEX_VIDEO_", nil
 	}
-	path := os.Getenv("NEWAPI_VIDEO_MCP_CONFIG")
+	path := os.Getenv("CODEX_VIDEO_MCP_CONFIG")
+	if path == "" {
+		// Keep credentials paired so a new URL cannot inherit an unrelated key.
+		if c := env("NEWAPI_"); c != (config{}) {
+			return c, "NEWAPI_", nil
+		}
+		path = os.Getenv("NEWAPI_VIDEO_MCP_CONFIG")
+	}
 	explicit := path != ""
 	if !explicit {
 		var err error
@@ -77,14 +90,14 @@ func runtimeConfig() (config, string, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		if explicit {
-			return config{}, "", errors.New("NEWAPI_VIDEO_MCP_CONFIG file missing. Run newapi-video-mcp install again.")
+			return config{}, "", errors.New("CODEX_VIDEO_MCP_CONFIG file missing. Run codex-video-mcp install again.")
 		}
 		return env("OPENAI_"), "OPENAI_", nil
 	}
 	var c config
 	switch {
 	case err != nil || json.Unmarshal(data, &c) != nil:
-		return c, "", errors.New("Cannot read newapi-video-mcp/config.json")
+		return c, "", errors.New("Cannot read codex-video-mcp/config.json")
 	case c.BaseURL == "":
 		return c, "", errors.New("Missing base_url in config.json")
 	case c.APIKey == "":
@@ -169,6 +182,7 @@ type codexFile struct {
 	exists         bool
 	providers      []codexProvider
 	topURL         string
+	legacy         legacyBlock
 }
 
 type codexProvider struct {
@@ -184,12 +198,17 @@ var assignmentRE = regexp.MustCompile(`^(\s*` + tomlKey + `(?:\s*\.\s*` + tomlKe
 var stringRE = regexp.MustCompile(`^\s*([\w-]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*(?:#.*)?$`)
 
 const (
-	blockStart = "# >>> newapi-video-mcp (managed) >>>"
-	blockEnd   = "# <<< newapi-video-mcp (managed) <<<"
-	bom        = "\uFEFF"
+	blockStart  = "# >>> codex-video-mcp (managed) >>>"
+	blockEnd    = "# <<< codex-video-mcp (managed) <<<"
+	legacyStart = "# >>> newapi-video-mcp (managed) >>>"
+	legacyEnd   = "# <<< newapi-video-mcp (managed) <<<"
+	bom         = "\uFEFF"
 )
 
-var conflict = errors.New("Unmanaged newapi_video or conflicting mcp_servers configuration. Resolve it manually in config.toml and retry.")
+func conflict(name string) error {
+	return fmt.Errorf("Unmanaged %s configuration. Resolve it manually in config.toml and retry.", name)
+}
+
 var badMarkers = errors.New("Invalid managed block markers. Repair config.toml manually and retry.")
 
 func tomlParts(s string) []string {
@@ -272,6 +291,69 @@ func multilineAfter(line, quote string) string {
 	return ""
 }
 
+func videoServer(name string) bool {
+	return name == "codex_video" || name == "newapi_video"
+}
+
+type legacyBlock struct {
+	section         []string
+	command, config string
+}
+
+// Recognize the inline environment emitted by the old installer. Leave
+// unfamiliar values untrusted even when their table can safely be migrated.
+var legacyHeader = regexp.MustCompile(`^\[\s*(` + tomlKey + `(?:\s*\.\s*` + tomlKey + `)*)\s*\]\s*(?:#.*)?$`)
+var legacyInline = regexp.MustCompile(`^env\s*=\s*\{\s*(NEWAPI_VIDEO_MCP_CONFIG\s*=\s*(?:"(?:[^"\\]|\\.)*"|'[^']*'))\s*\}\s*(?:#.*)?$`)
+
+func (b *legacyBlock) readLine(text string) error {
+	if text == "" || strings.HasPrefix(text, "#") {
+		return nil
+	}
+	if strings.HasPrefix(text, "[") {
+		m := legacyHeader.FindStringSubmatch(text)
+		if m == nil {
+			return badMarkers
+		}
+		parts := tomlParts(m[1])
+		if len(parts) < 2 || parts[0] != "mcp_servers" || parts[1] != "newapi_video" || (len(parts) == 2) != (b.section == nil) {
+			return badMarkers
+		}
+		b.section = parts
+		return nil
+	}
+	if b.section == nil || !assignmentRE.MatchString(text) {
+		return badMarkers
+	}
+	root := len(b.section) == 2
+	env := len(b.section) == 3 && b.section[2] == "env"
+	if m := legacyInline.FindStringSubmatch(text); root && m != nil {
+		text, env = m[1], true
+	}
+	if m := stringRE.FindStringSubmatch(text); m != nil {
+		value := m[2][1 : len(m[2])-1]
+		if m[2][0] == '"' {
+			var err error
+			value, err = strconv.Unquote(m[2])
+			if err != nil {
+				return badMarkers
+			}
+		}
+		switch {
+		case root && m[1] == "command":
+			if b.command != "" {
+				return badMarkers
+			}
+			b.command = value
+		case env && m[1] == "NEWAPI_VIDEO_MCP_CONFIG":
+			if b.config != "" {
+				return badMarkers
+			}
+			b.config = value
+		}
+	}
+	return nil
+}
+
 func readCodex(path string) (codexFile, error) {
 	c, err := snapshot(path)
 	if err != nil {
@@ -285,44 +367,56 @@ func readCodex(path string) (codexFile, error) {
 	credentials := !strings.Contains(body, "\"\"\"") && !strings.Contains(body, "'''")
 	var provider map[string]string
 	var section []string
-	inside := false
+	seen := make(map[string]bool)
+	var expectedEnd string
 	var multiline string
 	for line := range strings.SplitAfterSeq(body, "\n") {
 		raw := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		if multiline == "" {
 			switch raw {
-			case blockStart:
-				if c.blockOffset >= 0 {
+			case blockStart, legacyStart:
+				if expectedEnd != "" || seen[raw] {
 					return c, badMarkers
 				}
-				c.blockOffset = kept.Len()
-				inside = true
+				seen[raw] = true
+				if c.blockOffset < 0 || raw == blockStart {
+					c.blockOffset = kept.Len()
+				}
+				expectedEnd = blockEnd
+				if raw == legacyStart {
+					expectedEnd = legacyEnd
+				}
 				continue
-			case blockEnd:
-				if !inside {
+			case blockEnd, legacyEnd:
+				if expectedEnd != raw || raw == legacyEnd && c.legacy.section == nil {
 					return c, badMarkers
 				}
-				inside = false
+				expectedEnd = ""
 				continue
 			}
 		}
-		if inside {
-			continue
-		}
-		kept.WriteString(line)
 		text := strings.TrimSpace(raw)
 		continuation := multiline != ""
 		if !credentials {
 			multiline = multilineAfter(raw, multiline)
 		}
+		if expectedEnd != "" {
+			if expectedEnd == legacyEnd && !continuation {
+				if err := c.legacy.readLine(text); err != nil {
+					return c, err
+				}
+			}
+			continue
+		}
+		kept.WriteString(line)
 		if continuation {
 			continue
 		}
 		if m := headerRE.FindStringSubmatch(text); m != nil {
 			section = tomlParts(m[1])
 			provider = nil
-			if len(section) >= 2 && section[0] == "mcp_servers" && section[1] == "newapi_video" {
-				return c, conflict
+			if len(section) >= 2 && section[0] == "mcp_servers" && videoServer(section[1]) {
+				return c, conflict("mcp_servers." + section[1])
 			}
 			if credentials && len(section) == 2 && section[0] == "model_providers" {
 				provider = map[string]string{}
@@ -332,8 +426,13 @@ func readCodex(path string) (codexFile, error) {
 		}
 		if m := assignmentRE.FindStringSubmatch(text); m != nil {
 			keys := append(section[:len(section):len(section)], tomlParts(m[1])...)
-			if keys[0] == "mcp_servers" && (len(keys) == 1 || keys[1] == "newapi_video") {
-				return c, conflict
+			if keys[0] == "mcp_servers" {
+				if len(keys) == 1 {
+					return c, conflict("mcp_servers")
+				}
+				if videoServer(keys[1]) {
+					return c, conflict("mcp_servers." + keys[1])
+				}
 			}
 		}
 		if m := stringRE.FindStringSubmatch(text); m != nil {
@@ -352,7 +451,7 @@ func readCodex(path string) (codexFile, error) {
 			}
 		}
 	}
-	if inside {
+	if expectedEnd != "" {
 		return c, badMarkers
 	}
 	c.kept = kept.String()
@@ -360,19 +459,54 @@ func readCodex(path string) (codexFile, error) {
 }
 
 func sameSite(a, b string) bool {
-	first, err := url.Parse(siteRoot(a))
-	if err != nil || first.Host == "" || first.User != nil {
+	a, b = siteRoot(a), siteRoot(b)
+	if validateRoot(a) != nil || validateRoot(b) != nil {
 		return false
 	}
-	second, err := url.Parse(siteRoot(b))
-	return err == nil && strings.EqualFold(first.Scheme, second.Scheme) && strings.EqualFold(first.Host, second.Host)
+	first, _ := url.Parse(a)
+	second, _ := url.Parse(b)
+	return first.Scheme == second.Scheme && strings.EqualFold(first.Host, second.Host) && first.EscapedPath() == second.EscapedPath()
+}
+
+func installPrefix() string {
+	if os.Getenv("CODEX_VIDEO_BASE_URL") != "" || os.Getenv("CODEX_VIDEO_API_KEY") != "" {
+		return "CODEX_VIDEO_"
+	}
+	return "NEWAPI_"
+}
+
+func installBase() string {
+	return os.Getenv(installPrefix() + "BASE_URL")
+}
+
+func (b legacyBlock) previousKey(root string) string {
+	path, err := configPath()
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		return ""
+	}
+	old, err := appConfigPath(legacyApp)
+	if err != nil || !b.defaultConfig(old) {
+		return ""
+	}
+	var cfg config
+	if data, err := os.ReadFile(old); err == nil && json.Unmarshal(data, &cfg) == nil && sameSite(cfg.BaseURL, root) {
+		return cfg.APIKey
+	}
+	return ""
 }
 
 func (c codexFile) existingKey(root, home string) (string, string) {
-	base := os.Getenv("NEWAPI_BASE_URL")
-	allowEnv := base == "" || sameSite(base, root)
-	if key := os.Getenv("NEWAPI_API_KEY"); allowEnv && key != "" {
-		return key, "NEWAPI_API_KEY"
+	base := installBase()
+	keyName := installPrefix() + "API_KEY"
+	allowEnv := sameSite(base, root) || base == "" && os.Getenv("NEWAPI_BASE_URL") == ""
+	if key := os.Getenv(keyName); allowEnv && key != "" {
+		return key, keyName
+	}
+	if key := c.legacy.previousKey(root); key != "" {
+		return key, "previous newapi-video-mcp config"
 	}
 	for _, provider := range c.providers {
 		p := provider.values
@@ -382,7 +516,8 @@ func (c codexFile) existingKey(root, home string) (string, string) {
 		if key := p["experimental_bearer_token"]; key != "" {
 			return key, provider.source(key, "experimental_bearer_token")
 		}
-		if !allowEnv && strings.EqualFold(p["env_key"], "NEWAPI_API_KEY") {
+		if (strings.EqualFold(p["env_key"], "CODEX_VIDEO_API_KEY") || strings.EqualFold(p["env_key"], "NEWAPI_API_KEY")) &&
+			(!allowEnv || !strings.EqualFold(p["env_key"], keyName)) {
 			continue
 		}
 		if key := os.Getenv(p["env_key"]); key != "" {
@@ -491,7 +626,7 @@ func chooseKey(c codexFile, home, root string, stdin, yes, noPrompt bool, in io.
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".newapi-video-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".codex-video-*")
 	if err != nil {
 		return err
 	}
@@ -511,7 +646,7 @@ func atomicWrite(path string, data []byte, mode os.FileMode) error {
 
 func backupCodex(path string, c codexFile) (string, error) {
 	for stamp := time.Now(); ; stamp = stamp.Add(time.Second) {
-		name := path + ".bak-newapi-video-" + stamp.Format("20060102-150405")
+		name := path + ".bak-codex-video-" + stamp.Format("20060102-150405")
 		f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if os.IsExist(err) {
 			continue
@@ -538,11 +673,11 @@ func serverTable(exe, configFile string) string {
 	// JSON string escapes for paths are also valid in TOML basic strings.
 	quoted, _ := json.Marshal(exe)
 	cfg, _ := json.Marshal(configFile)
-	return blockStart + "\n[mcp_servers.newapi_video]\ncommand = " + string(quoted) + "\ntool_timeout_sec = 900\n" +
+	return blockStart + "\n[mcp_servers.codex_video]\ncommand = " + string(quoted) + "\ntool_timeout_sec = 900\n" +
 		// Declare both tools on every turn instead of hiding them behind tool
 		// search or Code Mode, so the model calls them directly.
 		"omit_tools_from = [\"deferred\", \"code_mode\"]\n" +
-		"env = { NEWAPI_VIDEO_MCP_CONFIG = " + string(cfg) + " }\n" + blockEnd + "\n"
+		"env = { CODEX_VIDEO_MCP_CONFIG = " + string(cfg) + " }\n" + blockEnd + "\n"
 }
 
 func (c codexFile) installed(exe, configFile string) string {
@@ -595,10 +730,34 @@ func (c codexFile) rollback(backup, installed string) error {
 	return atomicWrite(c.target, data, c.mode)
 }
 
+func checkConfigDir(path string) error {
+	dir := filepath.Dir(path)
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil || !info.IsDir() {
+		return errors.New("Expected a private configuration directory without links")
+	}
+	old, err := appConfigPath(legacyApp)
+	if err != nil {
+		return err
+	}
+	if previous, err := os.Lstat(filepath.Dir(old)); err == nil && os.SameFile(info, previous) {
+		return errors.New("New and previous configuration directories must be distinct")
+	}
+	return nil
+}
+
 func savePrivate(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
+	}
+	if filepath.Base(dir) == appName {
+		if err := checkConfigDir(path); err != nil {
+			return err
+		}
 	}
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(dir, 0700); err != nil {
@@ -608,18 +767,105 @@ func savePrivate(path string, data []byte) error {
 	return atomicWrite(path, data, 0600)
 }
 
+func removePrivateFile(path string) error {
+	dir := filepath.Dir(path)
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil || !info.IsDir() {
+		return errors.New("Cannot safely clean private directory")
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_ = os.Remove(dir) // Leave directories containing other files intact.
+	return nil
+}
+
+func regularOrAbsent(path string) bool {
+	info, err := os.Lstat(filepath.Dir(path))
+	if os.IsNotExist(err) {
+		return true
+	}
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	info, err = os.Lstat(path)
+	return os.IsNotExist(err) || err == nil && info.Mode().IsRegular()
+}
+
+func (b legacyBlock) defaultConfig(path string) bool {
+	return b.config == path && regularOrAbsent(path)
+}
+
+func (b legacyBlock) cleanup() error {
+	path, err := appConfigPath(legacyApp)
+	if err != nil {
+		return err
+	}
+	dir, err := cacheDir()
+	if err != nil {
+		return err
+	}
+	cache := filepath.Join(dir, legacyApp, "uploads.json")
+	if !b.defaultConfig(path) || !regularOrAbsent(cache) {
+		if b.section == nil {
+			_, cfgErr := os.Lstat(path)
+			_, cacheErr := os.Lstat(cache)
+			if os.IsNotExist(cfgErr) && os.IsNotExist(cacheErr) {
+				return nil
+			}
+		}
+		return errors.New("Check previous configuration and cache manually")
+	}
+	return errors.Join(removePrivateFile(path), removePrivateFile(cache))
+}
+
+func legacyBinary() string {
+	if runtime.GOOS == "windows" {
+		if dir := os.Getenv("LOCALAPPDATA"); dir != "" {
+			return filepath.Join(dir, "Programs", legacyApp, legacyApp+".exe")
+		}
+	} else if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".local", "bin", legacyApp)
+	}
+	return ""
+}
+
+func (b legacyBlock) handleBinary(exe string, remove bool, out io.Writer) {
+	old := legacyBinary()
+	if old == "" || old == exe {
+		return
+	}
+	if _, err := os.Lstat(old); os.IsNotExist(err) {
+		if b.command != "" && b.command != old {
+			newUI(out).note("Review the previous custom binary manually.")
+		}
+		return
+	}
+	if remove && b.command == old && regularOrAbsent(old) &&
+		(runtime.GOOS == "windows" || filepath.Dir(exe) == filepath.Dir(old)) {
+		if os.Remove(old) == nil {
+			return
+		}
+	}
+	newUI(out).note("Check the previous binary manually: " + displayPath(old))
+}
+
 func configureCLI(action string, args []string, in io.Reader, out, errOut io.Writer) (result error) {
 	fs := flag.NewFlagSet(action, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	home := fs.String("codex-home", os.Getenv("CODEX_HOME"), "")
 	var base string
-	var stdin bool
+	var stdin, removeBinary bool
 	var opts struct{ yes, noPrompt bool }
 	fs.BoolVar(&opts.yes, "yes", false, "")
 	fs.BoolVar(&opts.noPrompt, "no-prompt", false, "")
 	if action == "install" {
-		fs.StringVar(&base, "base-url", os.Getenv("NEWAPI_BASE_URL"), "")
+		fs.StringVar(&base, "base-url", installBase(), "")
 		fs.BoolVar(&stdin, "api-key-stdin", false, "")
+		fs.BoolVar(&removeBinary, "remove-legacy-binary", false, "")
 	}
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		if errors.Is(err, flag.ErrHelp) {
@@ -633,7 +879,7 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 	failure := newUI(errOut)
 	step := "Codex"
 	// PowerShell retries with hidden input when automatic lookup exits 3.
-	lookup := runtime.GOOS == "windows" && opts.noPrompt && !stdin && os.Getenv("NEWAPI_VIDEO_MCP_PS_LOOKUP") == "1"
+	lookup := runtime.GOOS == "windows" && opts.noPrompt && !stdin && cmp.Or(os.Getenv("CODEX_VIDEO_MCP_PS_LOOKUP"), os.Getenv("NEWAPI_VIDEO_MCP_PS_LOOKUP")) == "1"
 	if !lookup {
 		ui.title()
 	}
@@ -688,36 +934,48 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 			ui.step("✓", step, "No managed block found")
 		}
 		step = "Key file"
-		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err = removePrivateFile(path); err != nil {
 			return err
-		} else if err == nil {
-			ui.step("✓", step, "Deleted "+displayPath(path))
-		} else {
-			ui.step("✓", step, "Already absent")
 		}
+		ui.step("✓", step, "Deleted or already absent: "+displayPath(path))
 		step = "Cache"
 		dir, err := cacheDir()
 		if err != nil {
 			return err
 		}
-		if err = os.RemoveAll(filepath.Join(dir, appName)); err != nil {
+		if err = removePrivateFile(filepath.Join(dir, appName, "uploads.json")); err != nil {
 			return err
+		}
+		if c.legacy.cleanup() != nil {
+			failure.note("Check previous configuration and cache manually.")
 		}
 		ui.step("✓", step, "Cleared "+displayPath(filepath.Join(dir, appName)))
 		fmt.Fprintln(out)
 		ui.note("Remove the binary: " + removeCommand(exe))
 		return nil
 	}
+	step = "Key file"
+	if err := checkConfigDir(path); err != nil {
+		return err
+	}
+	old, err := appConfigPath(legacyApp)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(old); (c.legacy.section != nil || !os.IsNotExist(err)) && !c.legacy.defaultConfig(old) {
+		failure.note("Previous configuration was not verified. Migrate it manually.")
+	}
 	step = "Gateway"
 	root := siteRoot(base)
 	if root == "" {
-		return errors.New("Provide --base-url or NEWAPI_BASE_URL")
+		return errors.New("Provide --base-url or CODEX_VIDEO_BASE_URL")
 	}
 	if err := validateRoot(root); err != nil {
 		return err
 	}
 	step = "API key"
-	key, source, err := chooseKey(c, *home, root, stdin, opts.yes, opts.noPrompt, in, out)
+	// sameSite normalizes both inputs once, so pass the original URL here.
+	key, source, err := chooseKey(c, *home, base, stdin, opts.yes, opts.noPrompt, in, out)
 	if err != nil {
 		return err
 	}
@@ -744,6 +1002,9 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 	// Keep the previous private file in place until the Codex write succeeds.
 	text := c.installed(exe, path)
 	step = "Codex"
+	if err := checkConfigDir(path); err != nil {
+		return err
+	}
 	backup, err := c.rewrite(toml, text)
 	if err != nil {
 		return err
@@ -761,6 +1022,10 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 		detail += " (0600)"
 	}
 	ui.step("✓", step, detail)
+	if c.legacy.cleanup() != nil {
+		failure.note("Warning: check previous configuration and cache manually.")
+	}
+	c.legacy.handleBinary(exe, removeBinary, out)
 	ui.ready()
 	return nil
 }

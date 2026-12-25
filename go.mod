@@ -1,3 +1,3 @@
-module github.com/haohex/newapi-video-mcp
+module github.com/haohex/codex-video-mcp
 
 go 1.26

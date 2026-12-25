@@ -40,7 +40,7 @@ func TestInstallFailures(t *testing.T) {
 			if tc.status == 0 {
 				s.Close()
 			}
-			t.Setenv("NEWAPI_API_KEY", "private-fixture")
+			t.Setenv("CODEX_VIDEO_API_KEY", "private-fixture")
 			var log bytes.Buffer
 			err := configure("install", []string{"--base-url", s.URL, "--no-prompt"}, nil, &log)
 			if err == nil || strings.Contains(log.String(), "private-fixture") || strings.ContainsAny(log.String(), "\x1b\r") {

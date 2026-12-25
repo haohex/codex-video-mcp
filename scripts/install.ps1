@@ -1,26 +1,28 @@
 & {
     $ErrorActionPreference = 'Stop'
     $PSNativeCommandUseErrorActionPreference = $false
-    $url = $env:NEWAPI_BASE_URL
-    if (-not $url) { throw 'Set NEWAPI_BASE_URL first.' }
+    $url = $env:CODEX_VIDEO_BASE_URL
+    if (-not $url -and -not $env:CODEX_VIDEO_API_KEY) { $url = $env:NEWAPI_BASE_URL }
+    if (-not $url) { throw 'Set CODEX_VIDEO_BASE_URL first.' }
     switch ($env:PROCESSOR_ARCHITECTURE) {
         'AMD64' { $arch = 'amd64' }
         'ARM64' { $arch = 'arm64' }
         default { throw 'Unsupported architecture.' }
     }
-    $base = 'https://github.com/haohex/newapi-video-mcp/releases'
-    $version = $env:NEWAPI_VIDEO_MCP_VERSION
+    $base = 'https://github.com/haohex/codex-video-mcp/releases'
+    $version = $env:CODEX_VIDEO_MCP_VERSION
+    if (-not $version) { $version = $env:NEWAPI_VIDEO_MCP_VERSION }
     if ($version) {
         if ($version -notmatch '^[a-zA-Z0-9._-]+$' -or $version -in '.', '..') { throw 'Invalid release version.' }
         $base = "$base/download/$version"
     } else {
         $base = "$base/latest/download"
     }
-    $asset = "newapi-video-mcp_windows_$arch.exe"
-    $dir = Join-Path $env:LOCALAPPDATA 'Programs\newapi-video-mcp'
-    $bin = Join-Path $dir 'newapi-video-mcp.exe'
+    $asset = "codex-video-mcp_windows_$arch.exe"
+    $dir = Join-Path $env:LOCALAPPDATA 'Programs\codex-video-mcp'
+    $bin = Join-Path $dir 'codex-video-mcp.exe'
     $null = New-Item -ItemType Directory -Force -Path $dir
-    $tmp = Join-Path $dir ([Guid]::NewGuid().ToString())
+    $tmp = Join-Path $dir ('.codex-video-' + [Guid]::NewGuid().ToString())
     $null = New-Item -ItemType Directory -Path $tmp
     $protocol = [Net.ServicePointManager]::SecurityProtocol
     $color = -not [Console]::IsOutputRedirected -and -not $env:NO_COLOR -and $env:TERM -ne 'dumb' -and ($env:WT_SESSION -or $env:TERM_PROGRAM)
@@ -36,7 +38,7 @@
         [Net.ServicePointManager]::SecurityProtocol = $protocol -bor [Net.SecurityProtocolType]::Tls12
         $file = Join-Path $tmp $asset
         $checks = Join-Path $tmp 'checksums.txt'
-        Write-Step ([char]0x203a) '[..]' Cyan "Downloading newapi-video-mcp (windows/$arch)"
+        Write-Step ([char]0x203a) '[..]' Cyan "Downloading codex-video-mcp (windows/$arch)"
         Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $file
         Invoke-WebRequest -UseBasicParsing -Uri "$base/checksums.txt" -OutFile $checks
         $pattern = '^([0-9a-fA-F]{64})\s+' + [regex]::Escape($asset) + '$'
@@ -62,22 +64,40 @@
     if (($env:Path -split ';') -notcontains $dir) {
         $display = $dir
         if ($dir.StartsWith("$HOME\", [StringComparison]::OrdinalIgnoreCase)) { $display = '~' + $dir.Substring($HOME.Length) }
-        $tip = "  Tip: add $display to PATH to run newapi-video-mcp directly"
+        $tip = "  Tip: add $display to PATH to run codex-video-mcp directly"
         if ($color) { Write-Host $tip -ForegroundColor DarkGray } else { Write-Host $tip }
     }
-    $previousLookup = $env:NEWAPI_VIDEO_MCP_PS_LOOKUP
+    $cleanupArgs = @()
+    $oldDir = Join-Path $env:LOCALAPPDATA 'Programs\newapi-video-mcp'
+    $old = Join-Path $oldDir 'newapi-video-mcp.exe'
     try {
-        $env:NEWAPI_VIDEO_MCP_PS_LOOKUP = '1'
-        & $bin install --base-url $url --no-prompt
+        if (Test-Path -LiteralPath $oldDir) {
+            if ((Get-Item -Force -LiteralPath $oldDir).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                Write-Warning "Skipping redirected directory $oldDir"
+            } elseif (Test-Path -LiteralPath $old -PathType Leaf) {
+                if ((Get-Item -Force -LiteralPath $old).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    Write-Warning "Skipping redirected file $old"
+                } else {
+                    $cleanupArgs = @('--remove-legacy-binary')
+                }
+            }
+        }
+    } catch {
+        Write-Warning "Check the previous binary manually: $old"
+    }
+    $previousLookup = $env:CODEX_VIDEO_MCP_PS_LOOKUP
+    try {
+        $env:CODEX_VIDEO_MCP_PS_LOOKUP = '1'
+        & $bin install --base-url $url --no-prompt @cleanupArgs
     } finally {
-        $env:NEWAPI_VIDEO_MCP_PS_LOOKUP = $previousLookup
+        $env:CODEX_VIDEO_MCP_PS_LOOKUP = $previousLookup
     }
     if ($LASTEXITCODE -eq 3) {
         $secret = Read-Host 'Paste your API key (New API token or CPR Client Key, input hidden)' -AsSecureString
         $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
         try {
             $OutputEncoding = New-Object System.Text.UTF8Encoding $false
-            [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) | & $bin install --base-url $url --api-key-stdin
+            [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) | & $bin install --base-url $url --api-key-stdin @cleanupArgs
         } finally {
             [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
             $secret.Dispose()

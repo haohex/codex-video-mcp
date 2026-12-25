@@ -28,7 +28,7 @@ jobs:
           mkdir dist
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             goos=${target%/*}; goarch=${target#*/}
-            name=newapi-video-mcp_${goos}_${goarch}
+            name=codex-video-mcp_${goos}_${goarch}
             [ "$goos" = windows ] && name=$name.exe
             CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "dist/$name" .
           done

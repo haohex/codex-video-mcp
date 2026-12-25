@@ -99,7 +99,7 @@ func (g *gateway) dispatch(req request, write func(object)) any {
 		default:
 			p.ProtocolVersion = "2025-06-18"
 		}
-		return object{"protocolVersion": p.ProtocolVersion, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": "newapi-video-mcp", "title": "Video understanding", "version": version}, "instructions": serverInstructions}
+		return object{"protocolVersion": p.ProtocolVersion, "capabilities": object{"tools": object{}}, "serverInfo": object{"name": appName, "title": "Video understanding", "version": version}, "instructions": serverInstructions}
 	case "ping":
 		return object{}
 	case "tools/list":
