@@ -43,16 +43,16 @@ After verifying the video tools, the installer backs up any existing Codex confi
 
 ### After installation
 
-On Linux, a successful install with an existing Codex configuration looks like this in plain text.
+The installer displays messages in Chinese. Here is an English translation of a successful Linux installation with an existing Codex configuration.
 
 ```text
-  codex-video-mcp v0.1.2
+  codex-video-mcp v0.2.x
   OpenAI video understanding for Codex
 
   [ok] Gateway      https://api.example.com
-  [ok] API key      from Codex provider "hex" (env_key)
+  [ok] API key      from Codex provider "cpr" (env_key)
   [ok] Video tools  get_metadata, video_view available
-  [ok] Codex        ~/.codex/config.toml  (backup: config.toml.bak-codex-video-20261222-120000)
+  [ok] Codex        ~/.codex/config.toml  (backup: config.toml.bak-codex-video-20261226-010332)
   [ok] Key stored   ~/.config/codex-video-mcp/config.json (0600)
 
   Ready. Restart Codex, then ask it about a local video:
@@ -74,14 +74,6 @@ Restart Codex and ask a question in plain language. Replace the example paths wi
 
 The Codex CLI in WSL and the Codex app on Windows read separate configurations. Run the installer on the side you use: the Linux command inside WSL, the PowerShell command on Windows. Use paths for that system, such as `C:\Users\Example\Videos\clip.mp4` on Windows or `/mnt/c/Users/Example/Videos/clip.mp4` in WSL.
 
-## Upgrading from newapi-video-mcp
-
-Run the installation command above again and restart Codex. The installer replaces a managed block containing only `newapi_video` and its subtables with `codex_video`. Resolve any other services inside that block or manual entries with the same name outside it first.
-
-If no new configuration exists, the installer can reuse the old key for the same site. The scheme, host, port and path must match after removing trailing slashes and an optional `/v1`. The legacy `NEWAPI_*` address and key are used only when both new variables are empty. The two pairs are never mixed.
-
-Automatic reuse and cleanup require the old managed block to point to the default locations without links or redirects. After installation, eligible old configuration and upload cache files are removed. The scripts also try to remove the old binary. Custom Unix installations keep old binaries. Follow any prompts to review remaining files manually.
-
 ## Manual installation
 
 Download the binary for your OS and architecture and `checksums.txt` from [Releases](https://github.com/haohex/codex-video-mcp/releases). Verify the SHA-256 checksum, rename the binary to `codex-video-mcp` (add `.exe` on Windows), and put it in a permanent directory. On Unix, run `chmod +x codex-video-mcp`. From that directory, run the command below. On Windows use `.\codex-video-mcp.exe` and set `CODEX_VIDEO_API_KEY` first if needed.
@@ -98,7 +90,7 @@ Give Codex an absolute local video path and ask it to describe what happens betw
 
 Local files can be up to 512 MiB. Tests confirmed decoding for MP4, MOV, MKV, WebM and MPEG-TS. AVI and FLV pass the local header check, but the official service cannot decode them.
 
-Common errors: `Invalid API key` means the key is wrong; `Video channel is not enabled on this site` means the New API site has no video channel; `This gateway has no video endpoints` means the gateway is too old (CPR needs 3.67 or later).
+For an invalid key (HTTP 401), check the site and key. For `video_no_channel`, ask the administrator to enable video understanding. For a missing endpoint (HTTP 404), check the gateway URL and version. CPR requires version 3.67 or later.
 
 At runtime the server selects the first applicable pair. An incomplete pair produces an error.
 
@@ -117,11 +109,15 @@ The two tools use the same names, descriptions and parameter rules as the offici
 - If the video is rewritten during upload (size or modification time changes), the upload stops and is neither confirmed nor cached.
 - When the client supplies a `progressToken`, the server reports upload and review progress. Codex 0.179 does not display these messages.
 
-## Privacy
+## Data and privacy
 
-The installer saves a plaintext key in its own configuration (Unix directory mode `0700`, file mode `0600`). It keeps the key out of the Codex entry and storage requests. Protect configuration files and backups. Videos go directly over HTTPS to the OpenAI storage URL supplied by your gateway. The gateway handles filenames, sizes, signed download URLs, tool calls and extracted media. Only upload videos you have permission to share.
+**Only upload videos you have permission to share and use a gateway you trust.** Your computer uploads video files directly to OpenAI storage over HTTPS. The files bypass the gateway. The gateway relays upload credentials, tool requests including metadata queries, and the metadata, frames and audio returned by OpenAI. It can see filenames, sizes and temporary signed download URLs.
 
-Upload records are reused for 20 hours. Keep `codex-video-mcp/uploads.json` in your user cache private. It contains local paths, sizes, modification times and temporary signed download URLs. If a reference expires, the server retries the upload once when the original file's size and modification time still match. If the file changed or the record is missing, call `get_metadata` again with the local path.
+- **This tool** keeps no call logs and sends data only to your selected gateway and OpenAI. It saves the plaintext key in a separate local configuration file (Unix directory mode `0700`, file mode `0600`). The key stays out of the managed Codex entry and storage requests. To avoid duplicate uploads, the tool reuses records in the local `codex-video-mcp/uploads.json` cache for 20 hours. Records include file IDs, local paths, sizes, modification times and temporary signed download URLs. Keep both files private. Uninstalling removes the key configuration and upload cache.
+- **Gateway retention** depends on the implementation. The New API implementation for this project stores no videos, frames or audio. It keeps content-free call logs (file ID, duration and outcome) and retains file ownership records for 24 hours. Consult CPR or other gateway providers for their own retention policies.
+- **OpenAI** retains uploaded videos under its data policy. The video API currently offers no deletion endpoint. Uninstalling this tool leaves remote videos in place.
+
+If a reference expires, the server retries the upload once when the original file's size and modification time still match. If the file changed or the record is missing, call `get_metadata` again with the local path.
 
 ## Uninstall
 

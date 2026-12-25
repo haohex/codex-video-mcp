@@ -25,10 +25,10 @@ func TestInstallFailures(t *testing.T) {
 		status     int
 		code, hint string
 	}{
-		{401, "invalid_key", "Check the key, or run again and enter it"},
-		{403, "video_no_channel", "Ask the site admin to enable Video understanding on a CPR channel"},
-		{404, "missing", "This gateway has no video endpoints. New API needs video support; CPR needs 3.67+"},
-		{0, "network", "Check the address and your network"},
+		{401, "invalid_key", "请核对密钥，或重新运行安装命令并输入密钥。"},
+		{403, "video_no_channel", "请联系站点管理员，在 CPR 渠道开启视频理解。"},
+		{404, "missing", "请确认 New API 站点提供视频接口，或使用 CPR 3.67 及以上版本。"},
+		{0, "network", "请检查网关地址和网络连接。"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			isolatedHome(t)
@@ -46,7 +46,7 @@ func TestInstallFailures(t *testing.T) {
 			if err == nil || strings.Contains(log.String(), "private-fixture") || strings.ContainsAny(log.String(), "\x1b\r") {
 				t.Fatal("unexpected failure output")
 			}
-			requireOutput(t, log.String(), "[x] Video tools", err.Error()+"\n      "+tc.hint)
+			requireOutput(t, log.String(), "[x] 视频工具", err.Error()+"\n      "+tc.hint)
 		})
 	}
 }
@@ -63,7 +63,7 @@ func TestProviderOutput(t *testing.T) {
 	if configure("install", []string{"--base-url", s.URL, "--yes"}, nil, &log) != nil {
 		t.Fatal("provider install failed")
 	}
-	requireOutput(t, log.String(), `from Codex provider "hex" (env_key)`, "video_view available")
+	requireOutput(t, log.String(), `来自 Codex 提供方 "hex"（env_key）`, "video_view 可用")
 	for _, bad := range []string{"get_metadata", "unrelated", "private-fixture"} {
 		if strings.Contains(log.String(), bad) {
 			t.Fatal("unexpected provider or tool details")
@@ -98,8 +98,19 @@ func TestColorModes(t *testing.T) {
 	log.Reset()
 	u = installUI{out: &log, color: true}
 	u.checking()()
-	u.step("✓", "Video tools", "available")
-	requireOutput(t, log.String(), "\x1b[36m›", "Checking gateway…\r\x1b[2K  \x1b[32m✓")
+	u.step("✓", "视频工具", "可用")
+	requireOutput(t, log.String(), "\x1b[36m›", "正在检查网关…\r\x1b[2K  \x1b[32m✓")
+}
+
+func TestStepAlignment(t *testing.T) {
+	var log bytes.Buffer
+	u := newUI(&log)
+	for _, label := range []string{"网关", "视频工具", "Codex 配置"} {
+		u.step("✓", label, "详情")
+	}
+	if log.String() != "  [ok] 网关         详情\n  [ok] 视频工具     详情\n  [ok] Codex 配置   详情\n" {
+		t.Fatal("step details are not aligned")
+	}
 }
 
 func TestDisplayPath(t *testing.T) {

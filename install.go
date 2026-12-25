@@ -21,31 +21,31 @@ import (
 	"time"
 )
 
-const usage = `Usage
-  codex-video-mcp [command] [flags]
-  Without arguments, run the stdio MCP server.
+const usage = `用法
+  codex-video-mcp [命令] [选项]
+  不带参数时，通过标准输入和输出运行 MCP 服务。
 
-Commands
-  install     Check the gateway and configure Codex
-  uninstall   Remove the managed block, private configuration and cache
-  version     Print the version
-  help        Show this help
+命令
+  install     检查网关并配置 Codex
+  uninstall   移除托管配置、密钥文件和上传缓存
+  version     显示版本号
+  help        显示帮助
 
-Flags
-  --codex-home DIR   Codex directory for install or uninstall (CODEX_HOME or ~/.codex)
-  --base-url URL     Gateway for install (defaults to CODEX_VIDEO_BASE_URL)
-  --api-key-stdin    Read the installation key from standard input
-  --yes              Reuse a found key without asking
-  --no-prompt        Never prompt; exit 3 if a key is needed
+选项
+  --codex-home DIR   安装或卸载时使用的 Codex 目录（默认取 CODEX_HOME 或 ~/.codex）
+  --base-url URL     安装时使用的网关地址（默认取 CODEX_VIDEO_BASE_URL）
+  --api-key-stdin    从标准输入读取密钥
+  --yes              直接复用找到的密钥，跳过确认
+  --no-prompt        禁用交互提示，缺少密钥时返回退出码 3
 
-Examples
+示例
   codex-video-mcp install --base-url https://api.example.com
   codex-video-mcp uninstall`
 
 const appName = "codex-video-mcp"
 const legacyApp = "newapi-video-mcp"
 
-var keyRequired = errors.New("API key required")
+var keyRequired = errors.New("缺少密钥。请设置 CODEX_VIDEO_API_KEY 或重新安装并输入密钥")
 
 type config struct {
 	BaseURL string `json:"base_url"`
@@ -125,17 +125,17 @@ func probeError(status int, code any, key string) error {
 	} else if n, ok := code.(float64); ok {
 		detail = fmt.Sprintf(", %g", n)
 	}
-	reason := "Gateway rejected tools/list"
-	hint := "Check that the gateway supports video understanding."
+	reason := "网关拒绝了 tools/list 请求"
+	hint := "请确认网关支持视频理解。"
 	if status == 401 {
-		reason = "Invalid API key"
-		hint = "Check the key, or run again and enter it"
+		reason = "密钥无效"
+		hint = "请核对密钥，或重新运行安装命令并输入密钥。"
 	} else if code == "video_no_channel" {
-		reason = "Video channel is not enabled on this site"
-		hint = "Ask the site admin to enable Video understanding on a CPR channel"
+		reason = "站点未开启视频渠道"
+		hint = "请联系站点管理员，在 CPR 渠道开启视频理解。"
 	} else if status == 404 {
-		reason = "Video endpoint not found"
-		hint = "This gateway has no video endpoints. New API needs video support; CPR needs 3.67+"
+		reason = "未找到视频接口"
+		hint = "请确认 New API 站点提供视频接口，或使用 CPR 3.67 及以上版本。"
 	}
 	return probeFailure{fmt.Errorf("%s (HTTP %d%s)", reason, status, detail), hint}
 }
@@ -147,7 +147,7 @@ func checkTools(cfg config) (string, error) {
 	defer cancel()
 	status, data, err := g.postJSON(ctx, "/ps/mcp", object{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 	if err != nil {
-		return "", probeFailure{err, "Check the address and your network"}
+		return "", probeFailure{errors.New("请求网关失败"), "请检查网关地址和网络连接。"}
 	}
 	err = json.Unmarshal(data, &list)
 	if list.Error != nil {
@@ -157,17 +157,17 @@ func checkTools(cfg config) (string, error) {
 		return "", probeError(status, nil, cfg.APIKey)
 	}
 	if err != nil {
-		return "", fmt.Errorf("Invalid tools/list response (HTTP %d)", status)
+		return "", fmt.Errorf("网关返回的 tools/list 响应格式无效 (HTTP %d)", status)
 	}
 	available := make(map[string]bool)
 	for _, tool := range list.Result.Tools {
 		available[tool.Name] = true
 	}
 	if !available["video_understanding.video_view"] {
-		return "", fmt.Errorf("Gateway tools/list did not include video_understanding.video_view (HTTP %d)", status)
+		return "", fmt.Errorf("网关工具列表缺少 video_understanding.video_view (HTTP %d)", status)
 	}
 	if available["video_understanding.get_metadata"] {
-		return "get_metadata, video_view", nil
+		return "get_metadata、video_view", nil
 	}
 	return "video_view", nil
 }
@@ -206,10 +206,10 @@ const (
 )
 
 func conflict(name string) error {
-	return fmt.Errorf("Unmanaged %s configuration. Resolve it manually in config.toml and retry.", name)
+	return fmt.Errorf("托管块外已有 %s 配置，请手动处理 config.toml 中的冲突后重试", name)
 }
 
-var badMarkers = errors.New("Invalid managed block markers. Repair config.toml manually and retry.")
+var badMarkers = errors.New("托管块标记或内容异常，请手动检查 config.toml 后重试")
 
 func tomlParts(s string) []string {
 	parts := keyRE.FindAllString(s, -1)
@@ -235,15 +235,15 @@ func snapshot(path string) (codexFile, error) {
 	}
 	c.target, err = filepath.EvalSymlinks(path)
 	if err != nil {
-		return c, errors.New("Cannot resolve Codex config.toml")
+		return c, errors.New("无法解析 Codex 配置文件 config.toml 的路径")
 	}
 	info, err := os.Stat(c.target)
 	if err != nil || !info.Mode().IsRegular() {
-		return c, errors.New("Cannot access Codex config.toml")
+		return c, errors.New("无法访问 Codex 配置文件 config.toml")
 	}
 	data, err := os.ReadFile(c.target)
 	if err != nil {
-		return c, errors.New("Cannot read Codex config.toml")
+		return c, errors.New("无法读取 Codex 配置文件 config.toml")
 	}
 	c.exists, c.mode, c.original = true, info.Mode().Perm(), string(data)
 	return c, nil
@@ -506,7 +506,7 @@ func (c codexFile) existingKey(root, home string) (string, string) {
 		return key, keyName
 	}
 	if key := c.legacy.previousKey(root); key != "" {
-		return key, "previous newapi-video-mcp config"
+		return key, "旧版配置"
 	}
 	for _, provider := range c.providers {
 		p := provider.values
@@ -536,14 +536,14 @@ func (c codexFile) existingKey(root, home string) (string, string) {
 }
 
 func (p codexProvider) source(key, field string) string {
-	name := strings.ReplaceAll(p.name, key, "[redacted]")
-	return fmt.Sprintf("Codex provider %q (%s)", name, field)
+	name := strings.ReplaceAll(p.name, key, "[已隐藏]")
+	return fmt.Sprintf("Codex 提供方 %q（%s）", name, field)
 }
 
 func readKey(r io.Reader) (string, error) {
 	s, err := bufio.NewReader(r).ReadString('\n')
 	if err != nil && err != io.EOF {
-		return "", errors.New("Cannot read API key")
+		return "", errors.New("无法读取密钥")
 	}
 	key := strings.TrimSpace(s)
 	if key == "" {
@@ -562,15 +562,15 @@ func promptKey(tty *os.File) (string, error) {
 	signal.Notify(interrupt, os.Interrupt)
 	defer signal.Stop(interrupt)
 	if stty("-echo") != nil {
-		return "", errors.New("Cannot disable terminal echo; use --api-key-stdin")
+		return "", errors.New("无法隐藏终端输入，请使用 --api-key-stdin")
 	}
 	defer func() { stty("echo"); fmt.Fprintln(tty) }()
-	fmt.Fprint(tty, "Paste your API key (New API token or CPR Client Key, input hidden): ")
+	fmt.Fprint(tty, "请输入 New API 令牌或 CPR Client Key（输入不显示）：")
 	line := make(chan string, 1)
 	go func() { s, _ := readKey(tty); line <- s }()
 	select {
 	case <-interrupt:
-		return "", errors.New("Cancelled")
+		return "", errors.New("已取消输入")
 	case key := <-line:
 		if key == "" {
 			return "", keyRequired
@@ -582,14 +582,14 @@ func promptKey(tty *os.File) (string, error) {
 func chooseKey(c codexFile, home, root string, stdin, yes, noPrompt bool, in io.Reader, out io.Writer) (string, string, error) {
 	if stdin {
 		key, err := readKey(in)
-		return key, "entered", err
+		return key, "手动输入", err
 	}
 	key, source := c.existingKey(root, home)
 	if noPrompt || yes && key != "" {
 		if key == "" {
 			return "", "", keyRequired
 		}
-		return key, "from " + source, nil
+		return key, "来自 " + source, nil
 	}
 	terminal := "/dev/tty"
 	if runtime.GOOS == "windows" {
@@ -598,31 +598,31 @@ func chooseKey(c codexFile, home, root string, stdin, yes, noPrompt bool, in io.
 	tty, err := os.OpenFile(terminal, os.O_RDWR, 0)
 	if err != nil {
 		if key != "" {
-			return key, "from " + source, nil
+			return key, "来自 " + source, nil
 		}
 		return "", "", keyRequired
 	}
 	defer tty.Close()
 	if key != "" {
-		label := strings.TrimSuffix(strings.TrimSuffix(source, " (env_key)"), " (experimental_bearer_token)")
-		fmt.Fprintf(out, "  Use the API key from %s? [Y/n] ", label)
+		label := strings.TrimSuffix(strings.TrimSuffix(source, "（env_key）"), "（experimental_bearer_token）")
+		fmt.Fprintf(out, "  是否使用来自 %s 的密钥？ [Y/n] ", label)
 		answer, err := bufio.NewReader(tty).ReadString('\n')
 		if err != nil {
-			return "", "", errors.New("Confirmation cancelled")
+			return "", "", errors.New("已取消确认")
 		}
 		switch strings.ToLower(strings.TrimSpace(answer)) {
 		case "", "y", "yes":
-			return key, "from " + source, nil
+			return key, "来自 " + source, nil
 		case "n", "no":
 		default:
-			return "", "", errors.New("Confirmation cancelled")
+			return "", "", errors.New("已取消确认")
 		}
 	}
 	if runtime.GOOS == "windows" {
 		return "", "", keyRequired
 	}
 	key, err = promptKey(tty)
-	return key, "entered", err
+	return key, "手动输入", err
 }
 
 func atomicWrite(path string, data []byte, mode os.FileMode) error {
@@ -699,7 +699,7 @@ func (c codexFile) installed(exe, configFile string) string {
 func (c codexFile) rewrite(path, text string) (string, error) {
 	current, err := snapshot(path)
 	if err != nil || current.target != c.target || current.exists != c.exists || current.mode != c.mode || current.original != c.original {
-		return "", errors.New("Codex config.toml changed. Retry the command.")
+		return "", errors.New("Codex 配置文件 config.toml 已更改，请重试")
 	}
 	path = c.target
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -718,14 +718,14 @@ func (c codexFile) rewrite(path, text string) (string, error) {
 func (c codexFile) rollback(backup, installed string) error {
 	current, err := snapshot(c.target)
 	if err != nil || current.target != c.target || !current.exists || current.original != installed {
-		return errors.New("Codex configuration changed again; check it manually")
+		return errors.New("Codex 配置再次发生变化，请手动检查")
 	}
 	if !c.exists {
 		return os.Remove(c.target)
 	}
 	data, err := os.ReadFile(backup)
 	if err != nil || string(data) != c.original {
-		return errors.New("Cannot verify Codex backup")
+		return errors.New("无法验证 Codex 配置备份")
 	}
 	return atomicWrite(c.target, data, c.mode)
 }
@@ -737,14 +737,14 @@ func checkConfigDir(path string) error {
 		return nil
 	}
 	if err != nil || !info.IsDir() {
-		return errors.New("Expected a private configuration directory without links")
+		return errors.New("无法安全访问配置目录，请确认它是普通目录且不是链接")
 	}
 	old, err := appConfigPath(legacyApp)
 	if err != nil {
 		return err
 	}
 	if previous, err := os.Lstat(filepath.Dir(old)); err == nil && os.SameFile(info, previous) {
-		return errors.New("New and previous configuration directories must be distinct")
+		return errors.New("新旧配置目录不能指向同一位置")
 	}
 	return nil
 }
@@ -774,7 +774,7 @@ func removePrivateFile(path string) error {
 		return nil
 	}
 	if err != nil || !info.IsDir() {
-		return errors.New("Cannot safely clean private directory")
+		return errors.New("无法安全清理目录，请检查目录类型和权限")
 	}
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
@@ -817,7 +817,7 @@ func (b legacyBlock) cleanup() error {
 				return nil
 			}
 		}
-		return errors.New("Check previous configuration and cache manually")
+		return errors.New("请手动检查旧配置和上传缓存")
 	}
 	return errors.Join(removePrivateFile(path), removePrivateFile(cache))
 }
@@ -840,7 +840,7 @@ func (b legacyBlock) handleBinary(exe string, remove bool, out io.Writer) {
 	}
 	if _, err := os.Lstat(old); os.IsNotExist(err) {
 		if b.command != "" && b.command != old {
-			newUI(out).note("Review the previous custom binary manually.")
+			newUI(out).note("请手动检查自定义目录中的旧程序。")
 		}
 		return
 	}
@@ -850,7 +850,7 @@ func (b legacyBlock) handleBinary(exe string, remove bool, out io.Writer) {
 			return
 		}
 	}
-	newUI(out).note("Check the previous binary manually: " + displayPath(old))
+	newUI(out).note("请手动检查旧程序：" + displayPath(old))
 }
 
 func configureCLI(action string, args []string, in io.Reader, out, errOut io.Writer) (result error) {
@@ -877,7 +877,7 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 	}
 	ui := newUI(out)
 	failure := newUI(errOut)
-	step := "Codex"
+	step := "Codex 配置"
 	// PowerShell retries with hidden input when automatic lookup exits 3.
 	lookup := runtime.GOOS == "windows" && opts.noPrompt && !stdin && cmp.Or(os.Getenv("CODEX_VIDEO_MCP_PS_LOOKUP"), os.Getenv("NEWAPI_VIDEO_MCP_PS_LOOKUP")) == "1"
 	if !lookup {
@@ -890,7 +890,7 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 		if lookup {
 			ui.title()
 		}
-		failure.step("✗", step, result.Error())
+		failure.step("✗", step, installError(result))
 		if probe, ok := result.(probeFailure); ok {
 			failure.note("    " + probe.hint)
 		}
@@ -898,25 +898,25 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 	if *home == "" {
 		dir, err := os.UserHomeDir()
 		if err != nil {
-			return err
+			return errors.New("无法定位用户主目录，请指定 --codex-home")
 		}
 		*home = filepath.Join(dir, ".codex")
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return errors.New("无法定位当前程序")
 	}
 	exe, err = filepath.EvalSymlinks(exe)
 	if err != nil {
-		return err
+		return errors.New("无法解析程序路径，请检查符号链接")
 	}
 	exe, err = filepath.Abs(exe)
 	if err != nil {
-		return err
+		return errors.New("无法获取程序的绝对路径")
 	}
 	path, err := configPath()
 	if err != nil {
-		return err
+		return errors.New("无法定位用户配置目录")
 	}
 	toml := filepath.Join(*home, "config.toml")
 	c, err := readCodex(toml)
@@ -929,51 +929,51 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 			if err != nil {
 				return err
 			}
-			ui.step("✓", step, "Removed managed block from "+codexDetail(c.target, backup))
+			ui.step("✓", step, "已移除托管块："+codexDetail(c.target, backup))
 		} else {
-			ui.step("✓", step, "No managed block found")
+			ui.step("✓", step, "未找到托管块")
 		}
-		step = "Key file"
+		step = "密钥文件"
 		if err = removePrivateFile(path); err != nil {
 			return err
 		}
-		ui.step("✓", step, "Deleted or already absent: "+displayPath(path))
-		step = "Cache"
+		ui.step("✓", step, "已删除或不存在："+displayPath(path))
+		step = "上传缓存"
 		dir, err := cacheDir()
 		if err != nil {
-			return err
+			return errors.New("无法定位上传缓存目录")
 		}
 		if err = removePrivateFile(filepath.Join(dir, appName, "uploads.json")); err != nil {
 			return err
 		}
 		if c.legacy.cleanup() != nil {
-			failure.note("Check previous configuration and cache manually.")
+			failure.note("请手动检查旧配置和上传缓存。")
 		}
-		ui.step("✓", step, "Cleared "+displayPath(filepath.Join(dir, appName)))
+		ui.step("✓", step, "已清理："+displayPath(filepath.Join(dir, appName)))
 		fmt.Fprintln(out)
-		ui.note("Remove the binary: " + removeCommand(exe))
+		ui.note("卸载完成。请重启 Codex，并手动删除程序：" + removeCommand(exe))
 		return nil
 	}
-	step = "Key file"
+	step = "密钥文件"
 	if err := checkConfigDir(path); err != nil {
 		return err
 	}
 	old, err := appConfigPath(legacyApp)
 	if err != nil {
-		return err
+		return errors.New("无法定位旧版配置目录")
 	}
 	if _, err := os.Lstat(old); (c.legacy.section != nil || !os.IsNotExist(err)) && !c.legacy.defaultConfig(old) {
-		failure.note("Previous configuration was not verified. Migrate it manually.")
+		failure.note("无法验证旧配置，请手动迁移。")
 	}
-	step = "Gateway"
+	step = "网关"
 	root := siteRoot(base)
 	if root == "" {
-		return errors.New("Provide --base-url or CODEX_VIDEO_BASE_URL")
+		return errors.New("请用 --base-url 或 CODEX_VIDEO_BASE_URL 指定网关地址")
 	}
 	if err := validateRoot(root); err != nil {
-		return err
+		return errors.New("网关地址无效。请检查地址格式，除本机回环地址外必须使用 HTTPS")
 	}
-	step = "API key"
+	step = "密钥"
 	// sameSite normalizes both inputs once, so pass the original URL here.
 	key, source, err := chooseKey(c, *home, base, stdin, opts.yes, opts.noPrompt, in, out)
 	if err != nil {
@@ -983,9 +983,9 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 		ui.title()
 		lookup = false
 	}
-	ui.step("✓", "Gateway", strings.ReplaceAll(root, key, "[redacted]"))
+	ui.step("✓", "网关", strings.ReplaceAll(root, key, "[已隐藏]"))
 	ui.step("✓", step, source)
-	step = "Video tools"
+	step = "视频工具"
 	cfg := config{root, key}
 	clear := ui.checking()
 	names, err := checkTools(cfg)
@@ -993,15 +993,15 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 	if err != nil {
 		return err
 	}
-	ui.step("✓", step, names+" available")
-	step = "Key stored"
+	ui.step("✓", step, names+" 可用")
+	step = "保存密钥"
 	data, err := json.Marshal(cfg)
 	if err != nil {
-		return errors.New("Cannot encode configuration")
+		return errors.New("无法编码配置")
 	}
 	// Keep the previous private file in place until the Codex write succeeds.
 	text := c.installed(exe, path)
-	step = "Codex"
+	step = "Codex 配置"
 	if err := checkConfigDir(path); err != nil {
 		return err
 	}
@@ -1010,20 +1010,20 @@ func configureCLI(action string, args []string, in io.Reader, out, errOut io.Wri
 		return err
 	}
 	ui.step("✓", step, codexDetail(c.target, backup))
-	step = "Key stored"
+	step = "保存密钥"
 	if err = savePrivate(path, data); err != nil {
 		if restoreErr := c.rollback(backup, text); restoreErr != nil {
-			return fmt.Errorf("Cannot save private configuration (%w). Codex rollback failed: %v", err, restoreErr)
+			return fmt.Errorf("无法保存密钥配置（%s），恢复 Codex 配置失败：%s", installError(err), installError(restoreErr))
 		}
-		return fmt.Errorf("Cannot save private configuration (%w). Codex configuration restored.", err)
+		return fmt.Errorf("无法保存密钥配置（%s），已恢复 Codex 配置", installError(err))
 	}
 	detail := displayPath(path)
 	if runtime.GOOS != "windows" {
-		detail += " (0600)"
+		detail += "（权限 0600）"
 	}
 	ui.step("✓", step, detail)
 	if c.legacy.cleanup() != nil {
-		failure.note("Warning: check previous configuration and cache manually.")
+		failure.note("警告：请手动检查旧配置和上传缓存。")
 	}
 	c.legacy.handleBinary(exe, removeBinary, out)
 	ui.ready()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,7 +38,7 @@ func (u installUI) paint(code, text string) string {
 
 func (u installUI) title() {
 	fmt.Fprintln(u.out, "  "+u.paint("1;36", appName+" "+version))
-	u.note("OpenAI video understanding for Codex")
+	u.note("在 Codex 中使用 OpenAI 官方视频理解")
 	fmt.Fprintln(u.out)
 }
 
@@ -53,25 +54,46 @@ func (u installUI) mark(symbol string) string {
 }
 
 func (u installUI) step(symbol, label, detail string) {
-	fmt.Fprintf(u.out, "  %s %-12s %s\n", u.mark(symbol), label, detail)
+	// Step labels contain only ASCII and Chinese characters.
+	width := 12
+	for _, r := range label {
+		if r > 127 {
+			width--
+		}
+	}
+	fmt.Fprintf(u.out, "  %s %-*s %s\n", u.mark(symbol), width, label, detail)
+}
+
+func installError(err error) string {
+	switch e := err.(type) {
+	case *os.PathError:
+		if errors.Is(e, os.ErrPermission) {
+			return "权限不足，请检查文件或目录权限：" + displayPath(e.Path)
+		}
+		return "文件操作失败，请检查路径和可用空间：" + displayPath(e.Path)
+	case *os.LinkError:
+		return "无法替换文件，请检查权限和文件占用情况：" + displayPath(e.New)
+	default:
+		return err.Error()
+	}
 }
 
 func (u installUI) checking() func() {
 	if !u.color {
 		return func() {}
 	}
-	fmt.Fprintf(u.out, "  %s Checking gateway…", u.mark("›"))
+	fmt.Fprintf(u.out, "  %s 正在检查网关…", u.mark("›"))
 	return func() { fmt.Fprint(u.out, "\r\x1b[2K") }
 }
 
 func (u installUI) ready() {
-	fmt.Fprint(u.out, "\n  "+u.paint("1;32", "Ready.")+" Restart Codex, then ask it about a local video:\n\n")
-	for _, line := range []string{"Summarize /path/to/clip.mp4", "What happens between 0:10 and 0:20 in ~/Videos/demo.mov? Describe the sound too."} {
+	fmt.Fprint(u.out, "\n  "+u.paint("1;32", "安装完成。")+"重启 Codex 后，直接问它本地视频的问题：\n\n")
+	for _, line := range []string{"总结 /path/to/clip.mp4", "~/Videos/demo.mov 第 10 到 20 秒发生了什么？声音是什么？"} {
 		fmt.Fprintf(u.out, "    %s %s\n", u.mark("›"), u.paint("1", line))
 	}
 	fmt.Fprintln(u.out)
-	u.note("Hearing audio needs a model with audio input (for example gpt-6.3-astra).")
-	u.note("Uninstall: " + appName + " uninstall")
+	u.note("听声音需要支持音频输入的模型（例如 gpt-6.3-astra）。")
+	u.note("卸载：" + appName + " uninstall")
 }
 
 func displayPath(path string) string {
@@ -95,7 +117,7 @@ func displayPath(path string) string {
 func codexDetail(path, backup string) string {
 	detail := displayPath(path)
 	if backup != "" {
-		detail += "  (backup: " + filepath.Base(backup) + ")"
+		detail += "（已备份：" + filepath.Base(backup) + "）"
 	}
 	return detail
 }

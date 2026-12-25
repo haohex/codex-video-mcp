@@ -46,22 +46,22 @@ $env:CODEX_VIDEO_BASE_URL='<你的API地址>'; irm https://github.com/haohex/cod
 以 Linux 上已有 Codex 配置为例，安装成功时的纯文本输出如下。
 
 ```text
-  codex-video-mcp v0.1.2
-  OpenAI video understanding for Codex
+  codex-video-mcp v0.2.x
+  在 Codex 中使用 OpenAI 官方视频理解
 
-  [ok] Gateway      https://api.example.com
-  [ok] API key      from Codex provider "hex" (env_key)
-  [ok] Video tools  get_metadata, video_view available
-  [ok] Codex        ~/.codex/config.toml  (backup: config.toml.bak-codex-video-20261222-120000)
-  [ok] Key stored   ~/.config/codex-video-mcp/config.json (0600)
+  [ok] 网关         https://api.example.com
+  [ok] 密钥         来自 Codex 提供方 "cpr"（env_key）
+  [ok] 视频工具     get_metadata、video_view 可用
+  [ok] Codex 配置   ~/.codex/config.toml（已备份：config.toml.bak-codex-video-20261226-010332）
+  [ok] 保存密钥     ~/.config/codex-video-mcp/config.json（权限 0600）
 
-  Ready. Restart Codex, then ask it about a local video:
+  安装完成。重启 Codex 后，直接问它本地视频的问题：
 
-    [..] Summarize /path/to/clip.mp4
-    [..] What happens between 0:10 and 0:20 in ~/Videos/demo.mov? Describe the sound too.
+    [..] 总结 /path/to/clip.mp4
+    [..] ~/Videos/demo.mov 第 10 到 20 秒发生了什么？声音是什么？
 
-  Hearing audio needs a model with audio input (for example gpt-6.3-astra).
-  Uninstall: codex-video-mcp uninstall
+  听声音需要支持音频输入的模型（例如 gpt-6.3-astra）。
+  卸载：codex-video-mcp uninstall
 ```
 
 重启 Codex 后，直接用自然语言提问，把示例路径换成本地视频的绝对路径。要分析声音，请选择支持音频输入的模型。
@@ -73,14 +73,6 @@ $env:CODEX_VIDEO_BASE_URL='<你的API地址>'; irm https://github.com/haohex/cod
 ### WSL 与 Windows
 
 WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置。在哪一端使用，就在哪一端运行安装命令：WSL 里用上面的 Linux 命令，Windows 上用 PowerShell 命令。视频路径也按各自系统写，例如 Windows 用 `C:\Users\Example\Videos\clip.mp4`，WSL 用 `/mnt/c/Users/Example/Videos/clip.mp4`。
-
-## 从 newapi-video-mcp 升级
-
-重新运行上面的安装命令，完成后重启 Codex。安装程序会将只包含 `newapi_video` 及其子表的旧托管块替换为 `codex_video`。若块内还含其他服务，或块外有同名配置，请按提示手动处理。
-
-新配置尚不存在时，安装程序可复用同站点的旧密钥。去掉末尾斜杠和可选的 `/v1` 后，协议、主机、端口和路径都须一致。新地址和密钥均为空时才回退到旧版 `NEWAPI_*` 变量，两组不会混用。
-
-自动复用和清理仅适用于旧托管块明确指向默认位置且未通过链接重定向的文件。安装成功后会清理符合条件的旧配置和上传缓存。安装脚本还会尝试清理旧程序。Unix 使用自定义安装目录时会保留旧程序。请按提示检查未自动迁移的文件。
 
 ## 手动安装
 
@@ -98,7 +90,7 @@ WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置�
 
 本地文件上限为 512 MiB。实测可解码 MP4、MOV、MKV、WebM 和 MPEG-TS。AVI 和 FLV 可通过本地文件头检查，但官方服务无法解码。
 
-常见错误：`Invalid API key` 是密钥无效；`Video channel is not enabled on this site` 是 New API 站点没有开启视频渠道；`This gateway has no video endpoints` 是网关版本不支持（CPR 需 3.67 以上）。
+安装时若提示「密钥无效」，请核对站点和密钥。若提示「站点未开启视频渠道」，请联系管理员开启视频理解。若提示「未找到视频接口」，请检查网关地址和版本（CPR 需 3.67 及以上）。
 
 服务运行时按下列顺序选择一组地址与密钥，缺项会报错。
 
@@ -117,11 +109,15 @@ WSL 里的 Codex CLI 和 Windows 上的 Codex 桌面应用读取各自的配置�
 - 上传过程中若视频被改写（大小或修改时间变化），立即中止，不确认、不缓存。
 - 客户端提供 `progressToken` 时，服务会报告上传和读取进度。Codex 0.179 不显示这些进度文案。
 
-## 隐私
+## 数据与隐私
 
-密钥以明文保存在独立配置中（Unix 目录 `0700`、文件 `0600`），不会写入 Codex 配置或发往存储。请保护配置和备份。原始视频通过 HTTPS 直传网关指定的 OpenAI 存储，不经过网关。网关会处理文件名、大小、签名下载地址、工具请求和返回的媒体。仅上传获准分享的视频。
+**仅上传获准分享的视频，并只使用可信网关。** 视频文件由本机通过 HTTPS 直接上传至 OpenAI 官方存储，不经过网关。网关转发上传凭证和工具请求（包括元数据请求），以及 OpenAI 返回的元数据、画面帧和音频。网关能看到文件名、大小和临时签名下载地址。
 
-上传记录可复用 20 小时。用户缓存目录下的 `codex-video-mcp/uploads.json` 含本地路径、文件大小、修改时间和临时签名下载地址，请勿分享。引用失效时，若缓存中的原文件大小和修改时间均未变，服务会自动重传一次。若原文件已变更或记录缺失，请重新用 `get_metadata` 读取本地路径。
+- **本工具**不记录调用日志，除所选网关和 OpenAI 外，不向其他第三方发送数据。密钥仅以明文保存在本机独立配置中（Unix 目录权限 `0700`、文件权限 `0600`），不会写入 Codex 托管块或发往存储。为避免重复上传，本机缓存 `codex-video-mcp/uploads.json` 中的记录可复用 20 小时，包含文件 ID、本地路径、大小、修改时间和临时签名下载地址。请勿分享这些文件。卸载会删除密钥配置和上传缓存。
+- **网关**方面，本项目配套的 New API 实现不保存视频、画面帧或音频，只记录不含媒体内容的调用日志（文件 ID、耗时和成败），并保留文件归属记录 24 小时。CPR 等其他网关的留存策略以各自说明为准。
+- **OpenAI** 按其数据政策留存上传的视频。目前该视频接口不提供删除功能，卸载本工具也不会删除远端视频。
+
+引用失效时，若原文件大小和修改时间均未变，服务会自动重传一次。若文件已变更或记录缺失，请重新用 `get_metadata` 读取本地路径。
 
 ## 卸载
 

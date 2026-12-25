@@ -124,7 +124,7 @@ func TestLegacyMigration(t *testing.T) {
 	if err := configure("install", []string{"--base-url", server.URL, "--no-prompt"}, nil, &log); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(log.String(), "previous newapi-video-mcp config") || !strings.Contains(log.String(), displayPath(legacyBinary())) {
+	if !strings.Contains(log.String(), "来自 旧版配置") || !strings.Contains(log.String(), displayPath(legacyBinary())) {
 		t.Fatal("migration details missing")
 	}
 	if _, err := os.Stat(legacyBinary()); err != nil {
@@ -325,7 +325,7 @@ func TestLegacyUnverifiedPaths(t *testing.T) {
 				t.Fatal("unverified config accepted")
 			}
 			var log bytes.Buffer
-			if err := configure("uninstall", nil, nil, &log); err != nil || !strings.Contains(log.String(), "manually") {
+			if err := configure("uninstall", nil, nil, &log); err != nil || !strings.Contains(log.String(), "手动检查") {
 				t.Fatal("expected manual cleanup notice")
 			}
 			expectFile(t, old, data)
@@ -508,10 +508,10 @@ func TestInstallAndUninstall(t *testing.T) {
 	if err := configure("install", []string{"--api-key-stdin"}, strings.NewReader("from-input\nignored"), &log); err != nil {
 		t.Fatal("install failed")
 	}
-	if strings.Contains(log.String(), "from-input") || strings.ContainsAny(log.String(), "\x1b\r") || strings.Contains(log.String(), "Checking gateway") {
+	if strings.Contains(log.String(), "from-input") || strings.ContainsAny(log.String(), "\x1b\r") || strings.Contains(log.String(), "正在检查网关") {
 		t.Fatal("unexpected installation output")
 	}
-	requireOutput(t, log.String(), appName+" "+version, "[ok] Gateway", "[ok] API key", "entered", "[ok] Video tools", "get_metadata, video_view available", "[ok] Codex", filepath.Join("~", "config.toml"), "backup: config.toml.bak-codex-video-", "[ok] Key stored", "Restart Codex", "[..] Summarize /path/to/clip.mp4", "0:10 and 0:20", "audio input", "Uninstall: "+appName+" uninstall")
+	requireOutput(t, log.String(), appName+" "+version, "在 Codex 中使用 OpenAI 官方视频理解", "[ok] 网关", "[ok] 密钥", "手动输入", "[ok] 视频工具", "get_metadata、video_view 可用", "[ok] Codex 配置", filepath.Join("~", "config.toml"), "已备份：config.toml.bak-codex-video-", "[ok] 保存密钥", "安装完成。重启 Codex", "[..] 总结 /path/to/clip.mp4", "第 10 到 20 秒", "音频输入", "卸载："+appName+" uninstall")
 	backups, _ := filepath.Glob(path + ".bak-codex-video-*")
 	if len(backups) != 1 {
 		t.Fatal("missing backup")
@@ -551,7 +551,7 @@ func TestInstallAndUninstall(t *testing.T) {
 	if configure("uninstall", nil, nil, &log) != nil || read(path) != before+after {
 		t.Fatal("uninstall failed")
 	}
-	requireOutput(t, log.String(), appName+" "+version, "[ok] Codex", "Removed managed block", "backup: config.toml.bak-codex-video-", "[ok] Key file", "Deleted", "[ok] Cache", "Cleared", removeCommand(exe))
+	requireOutput(t, log.String(), appName+" "+version, "[ok] Codex 配置", "已移除托管块", "已备份：config.toml.bak-codex-video-", "[ok] 密钥文件", "已删除", "[ok] 上传缓存", "已清理", "卸载完成", removeCommand(exe))
 	for _, p := range []string{cfg, cachePath} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatal("uninstall left private files")
@@ -658,7 +658,7 @@ func TestUnmanagedConflict(t *testing.T) {
 	} {
 		putFixture(t, path, text)
 		for _, action := range []string{"install", "uninstall"} {
-			if err := configure(action, nil, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "manually") {
+			if err := configure(action, nil, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "手动") {
 				t.Fatal("manual configuration not protected")
 			}
 			expectFile(t, path, text)
@@ -715,7 +715,7 @@ func TestChangedDuringProbe(t *testing.T) {
 			t.Error("edit failed")
 		}
 	})
-	if err == nil || !strings.Contains(err.Error(), "Retry") {
+	if err == nil || !strings.Contains(err.Error(), "重试") {
 		t.Fatal("concurrent modification ignored")
 	}
 	expectFile(t, path, "# edited")
@@ -762,7 +762,7 @@ func TestRollbackPrivateWrite(t *testing.T) {
 			t.Fatal("fixture directory")
 		}
 		err := mockInstall(t, nil)
-		if err == nil || !strings.Contains(err.Error(), "restored") {
+		if err == nil || !strings.Contains(err.Error(), "已恢复") {
 			t.Fatal("rollback not reported")
 		}
 		if existing {
